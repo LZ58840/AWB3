@@ -30,7 +30,7 @@ interface Setting {
   options?: { value: string }[];
   validationEndpoint?: string;
 }
-interface DevvitJson {
+export interface DevvitJson {
   name: string;
   triggers: Record<string, string>;
   scheduler: { tasks: Record<string, string | { endpoint: string; cron?: string; data?: unknown }> };
@@ -38,7 +38,7 @@ interface DevvitJson {
   forms: Record<string, string>;
   settings: { subreddit: Record<string, Setting> };
 }
-const devvit = devvitJson as DevvitJson;
+const rootManifest = devvitJson as DevvitJson;
 
 /** What the simulator needs of the Hono app. */
 export interface App {
@@ -70,7 +70,7 @@ interface Installation {
 }
 
 /** The value that the app reads: Devvit gives a select as an array of the chosen options (SettingsClient.flattenFormFieldValue). */
-function encode(values: Settings): [string, Value][] {
+function encode(values: Settings, devvit: DevvitJson): [string, Value][] {
   return Object.entries(values).map(([key, value]) => {
     const setting = devvit.settings.subreddit[key];
     if (!setting) throw new Error(`unknown setting "${key}": it is not in devvit.json`);
@@ -85,7 +85,9 @@ function encode(values: Settings): [string, Value][] {
   });
 }
 
-export function createSim(app: App, fx: Pick<DevvitFixtures, 'config' | 'mocks'>, { start, cdn }: { start?: number; cdn?: Cdn } = {}) {
+/** `manifest`: the manifest of the app; devvit.json by default. */
+export function createSim(app: App, fx: Pick<DevvitFixtures, 'config' | 'mocks'>, { start, cdn, manifest }: { start?: number; cdn?: Cdn; manifest?: DevvitJson } = {}) {
+  const devvit = manifest ?? rootManifest;
   const world = createWorld({ appName: devvit.name });
   const installations = new Map<string, Installation>();
   const requests: { path: string; calls: number }[] = [];
@@ -207,7 +209,7 @@ export function createSim(app: App, fx: Pick<DevvitFixtures, 'config' | 'mocks'>
     /** Installs the app in a subreddit with the install settings. The first installation is the harness world. */
     install(name: string, values: Settings = {}): Installation {
       if (installations.has(name)) throw new Error(`subreddit "${name}" is already installed`);
-      encode(values); // a wrong setting is an error before anything changes
+      encode(values, devvit); // a wrong setting is an error before anything changes
       const first = installations.size === 0;
       const sub = world.addSub(name);
       const redis = first ? fx.mocks.redis : new RedisMock(new Redis(), randomUUID());
@@ -215,7 +217,7 @@ export function createSim(app: App, fx: Pick<DevvitFixtures, 'config' | 'mocks'>
       if (!first) onTestFinished(() => redis.clear());
       // The app reads the defaults of devvit.json for the settings that nobody saved.
       for (const [key, setting] of Object.entries(devvit.settings.subreddit)) if ('defaultValue' in setting) settings.put(key, setting.defaultValue as Value);
-      const set = (more: Settings) => encode(more).forEach(([key, value]) => settings.put(key, value));
+      const set = (more: Settings) => encode(more, devvit).forEach(([key, value]) => settings.put(key, value));
       const inst: Installation = { name, id: sub.id, redis, settings, spy: spyRedis(redis), set };
       set(values);
       installations.set(name, inst);

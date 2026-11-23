@@ -1,10 +1,12 @@
 // Redis keys and what they hold (plan 5.5). Only this file names a key.
 import { redis } from '@devvit/web/server';
+import { decodeSignature, decodeThumbnail, encodeSignature, encodeThumbnail, type Gray, type Signature } from '../core/image/features';
+import { addMonths, indexExpiry, weekKey, weekKeys, weekStarts } from '../core/retention';
 import type { Mode } from '../core/types';
 
 const DAY = 86_400_000;
 
-export type Kind = 'new' | 'src';
+export type Kind = 'new' | 'src' | 'rp' | 'del';
 export interface Item {
   kind: Kind;
   postId: string;
@@ -21,10 +23,11 @@ const itemOf = (member: string): Item => ({
 
 export const enqueue = (item: Item, score: number): Promise<number> => redis.zAdd(DUE, { member: memberOf(item), score });
 
-/** The item that is due first, if one is due at `now`. */
-export async function nextDue(now: number): Promise<Item | undefined> {
-  const [first] = await redis.zRange(DUE, 0, now, { by: 'score', limit: { offset: 0, count: 1 } });
-  return first && itemOf(first.member);
+/** The item that is due first, if one is due at `now`. Items of the kind `except` are passed over (the tick does one decode: plan 5.3). */
+export async function nextDue(now: number, except?: Kind): Promise<Item | undefined> {
+  // shortcut: 50 items are read when one kind is passed over; more than 50 due `rp:` items in front of the others delay them until the next tick.
+  const due = await redis.zRange(DUE, 0, now, { by: 'score', limit: { offset: 0, count: except === undefined ? 1 : 50 } });
+  return due.map(({ member }) => itemOf(member)).find((item) => item.kind !== except);
 }
 
 /** The sweep: adds `new:` for each post that has no record and does not wait in the queue yet. */
@@ -123,6 +126,13 @@ export const readHealth = (field: string): Promise<string | undefined> => redis.
 export const writeHealth = (fields: Record<string, string>): Promise<number> => redis.hSet(HEALTH, fields);
 export const countError = (): Promise<number> => redis.hIncrBy(HEALTH, 'errorStreak', 1);
 
+/** What failed last, for "AWB: status": the time, the item and the reason (no URL). */
+export const writeLastError = (item: Item, reason: string): Promise<number> =>
+  writeHealth({ lastError: `${new Date().toISOString().slice(0, 16).replace('T', ' ')} ${item.kind}:${item.postId}: ${reason}` });
+
+/** Gives a post record away (the delete flow made it for a post that the app did not know). */
+export const dropPost = (postId: string): Promise<void> => redis.del(`post:${postId}`);
+
 // ---- The rate history of an author: a sorted set of post ids by creation time. It lives as long as the rate window.
 export async function recordRate(authorId: string, postId: string, createdAt: number, windowMs: number): Promise<void> {
   const key = `rl:${authorId}`;
@@ -146,11 +156,16 @@ export interface ItemState {
   error?: string;
   /** The decision of the item: the rules that failed, and what the app did or would do. */
   rules?: string[];
-  action?: 'none' | 'remove' | 'would-remove';
+  action?: 'none' | 'remove' | 'report' | 'would-remove' | 'would-report';
   replyingAt?: number;
   commentId?: string;
   distinguished?: boolean;
   locked?: boolean;
+  /** A report removes its own comment, and then reports the post. */
+  commentRemoved?: boolean;
+  reported?: boolean;
+  /** `rp:` only: the fetches that failed (3 end the check, plan 5.3). */
+  fetchErrors?: number;
   /** Written before `post.remove()`: a kill after the call leaves a removal that the app did not write down. */
   removing?: boolean;
   removed?: boolean;
@@ -159,12 +174,46 @@ export interface ItemState {
 }
 export const newItemState = (): ItemState => ({ open: false, leases: 0, kills: 0, errors: 0, mediaWaits: 0 });
 
+/** The best match of one image: the post and image that it matches and the numbers of the three stages (plan 5.4 step 4). No URL: Redis holds none. */
+export interface RepostMatchRecord {
+  /** Gallery positions of the new image and of the matched image. */
+  n: number;
+  matchPostId: string;
+  matchN: number;
+  matchCreatedAt: number;
+  /** The Hamming distance of the gate, and the variant of the new image that gave it. */
+  gate: number;
+  variant: string;
+  ncc: number;
+  changedTiles: number;
+  largestBlock: number;
+  similarity: number;
+}
+
+/** The progress and the result of the `rp:` item, one image at a time (plan 5.4). */
+export interface RepostRecord {
+  /** The images done. */
+  next: number;
+  /** The best 10 matches of each image, each of another post, best first (`search`); `conclude` keeps the best one that is alive for each image. */
+  matches: RepostMatchRecord[];
+  /**
+   * Whether the check was due when the first image was done (the post had passed `new:`). An item that began without it (a flair change gave the post
+   * its check later) starts again when the check is due, so that all its images are searched.
+   */
+  searched?: boolean;
+  /** None while the item runs. `indexed`: stored, not searched. `done`: searched. `repost-skipped`: the fetch failed 3 times. */
+  status?: 'done' | 'indexed' | 'error' | 'repost-skipped' | `skipped:${string}`;
+}
+
 export interface PostRecord {
   /** The mode at the first look at the post (plan 5.2 "effective mode"). */
   firstMode: Mode;
+  /** The repost mode at the first lease of the `rp:` item. */
+  firstRepostMode?: Mode;
   status: 'pending' | 'done' | 'error' | `skipped:${string}`;
   createdAt?: number;
   items: Partial<Record<Kind, ItemState>>;
+  repost?: RepostRecord;
 }
 
 export async function loadPost(postId: string): Promise<PostRecord | undefined> {
@@ -186,11 +235,13 @@ export interface AuditEntry {
   at: number;
   postId: string;
   kind: Kind;
-  evt: 'decision' | 'skip' | 'media-timeout' | 'error';
+  /** `repost`: the decision of an `rp:` item. `repost-image-skipped`: one image could not be used. `repost-skipped`: the fetch failed 3 times. */
+  evt: 'decision' | 'skip' | 'media-timeout' | 'error' | 'repost' | 'repost-image-skipped' | 'repost-skipped';
   mode: Mode;
   rules?: string[];
-  action?: 'none' | 'remove' | 'would-remove';
+  action?: 'none' | 'remove' | 'report' | 'would-remove' | 'would-report';
   reason?: string;
+  similarity?: number;
 }
 
 /** The numbers of the shadow report, written once a day (plan 5.4): counts and times, no post and no title. */
@@ -222,3 +273,117 @@ export async function recentAudit(now: number, days: number): Promise<AuditRecor
   const lists = await Promise.all(keys.map((key) => redis.zRange(key, 0, -1, { by: 'rank' })));
   return lists.flat().map(({ member }) => JSON.parse(member) as AuditRecord);
 }
+
+// ---- The repost index (plan 5.5, 3.1): one hash field for each image, the list of what a post holds, the thumbnails, and the tombstones.
+const secondsUntil = (at: number): number => Math.ceil((at - Date.now()) / 1000);
+const expiresIn = (seconds: number) => ({ expiration: new Date(Date.now() + seconds * 1000) });
+const THUMBNAIL_MS = 30 * DAY;
+
+export interface StoredSignature {
+  /** `postId:n`, the field of the hash and the end of the key of the thumbnail. */
+  id: string;
+  postId: string;
+  n: number;
+  createdAt: number;
+  sig: Signature;
+}
+
+/** A hash field and the end of its key, as one transaction: a request that dies between two calls leaves no hash without an end. An EXEC that another client aborts is tried again. */
+async function putField(key: string, field: string, value: string, seconds: number): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const done = await guarded(
+      key,
+      async () => true,
+      async (tx) => {
+        await tx.hSet(key, { [field]: value });
+        await tx.expire(key, seconds);
+      },
+    );
+    if (done === 'ran') return;
+  }
+  throw new Error(`the hash ${key} is busy`);
+}
+
+/**
+ * Plan 5.4 step 5, in this order: the list of what the post holds, the hash of the image, its thumbnail; then, when its author deleted the post
+ * meanwhile (the tombstone `user`), all of it goes again. A removal leaves the data (D10). `last` is the highest gallery position of the post. A key
+ * whose end has passed is not written: the hash of a post that is checked late has the end that its week gives, and a post of over 30 days has no thumbnail.
+ */
+export async function putSignature(post: { id: string; createdAt: number }, image: { n: number; last: number; sig: Signature; thumbnail: Gray }, months: number): Promise<void> {
+  const week = weekKey(post.createdAt);
+  const seconds = secondsUntil(indexExpiry(post.createdAt, months));
+  if (seconds > 0) {
+    await redis.set(`sigidx:${post.id}`, `${week}:${image.last}`, expiresIn(seconds));
+    await putField(`sig:${week}`, `${post.id}:${image.n}`, `${post.createdAt}:${encodeSignature(image.sig)}`, seconds);
+  }
+  const thumbnailSeconds = secondsUntil(post.createdAt + THUMBNAIL_MS);
+  if (thumbnailSeconds > 0) await redis.set(`th:${post.id}:${image.n}`, encodeThumbnail(image.thumbnail), expiresIn(thumbnailSeconds));
+  if ((await redis.get(`gone:${post.id}`)) === 'user') await dropSignatures(post.id);
+}
+
+/** What `sigidx` lists goes: the hash fields, the thumbnails and, last, the list. A post with no list holds nothing. */
+export async function dropSignatures(postId: string): Promise<void> {
+  const listed = await redis.get(`sigidx:${postId}`);
+  if (listed === undefined) return;
+  const [week, last] = listed.split(':') as [string, string];
+  const ns = Array.from({ length: Number(last) }, (_, i) => i + 1);
+  await redis.hDel(`sig:${week}`, ns.map((n) => `${postId}:${n}`));
+  await redis.del(...ns.map((n) => `th:${postId}:${n}`), `sigidx:${postId}`);
+}
+
+/**
+ * The hashes of the images of posts from `from` up to, not including, `to` (the window of the repost check: a newer post is no candidate). A field that
+ * cannot be read (another version, a cut value) is skipped and deleted: one bad field must not stop the search for each post of the window.
+ */
+export async function findSignatures(from: number, to: number): Promise<StoredSignature[]> {
+  const weeks = weekKeys(from, to);
+  const hashes = await Promise.all(weeks.map((week) => redis.hGetAll(`sig:${week}`)));
+  const found: StoredSignature[] = [];
+  const deleted: Promise<number>[] = [];
+  hashes.forEach((fields, w) => {
+    const bad: string[] = [];
+    for (const [id, value] of Object.entries(fields)) {
+      const colon = value.indexOf(':');
+      const createdAt = colon > 0 ? Number(value.slice(0, colon)) : NaN;
+      if (createdAt < from || createdAt >= to) continue; // not NaN: a value with no time is bad
+      const cut = id.lastIndexOf(':');
+      try {
+        if (!Number.isFinite(createdAt) || cut < 1) throw new Error('bad field');
+        found.push({ id, postId: id.slice(0, cut), n: Number(id.slice(cut + 1)), createdAt, sig: decodeSignature(value.slice(colon + 1)) });
+      } catch {
+        bad.push(id);
+      }
+    }
+    if (bad.length > 0) deleted.push(redis.hDel(`sig:${weeks[w]}`, bad));
+  });
+  await Promise.all(deleted);
+  return found;
+}
+
+/**
+ * Plan 5.5, last paragraph: a new `repostMonths` gives the hash key of each week of the old and the new window, and the lists of the posts of the
+ * week, the end that the new months give. A week whose end has passed is outside the new window: it goes, with the lists of its posts. The thumbnails
+ * keep their own end (30 days).
+ */
+export async function retimeIndex(oldMonths: number, newMonths: number): Promise<void> {
+  const now = Date.now();
+  for (const start of weekStarts(addMonths(now, -Math.max(oldMonths, newMonths)), now)) {
+    const key = `sig:${weekKey(start)}`;
+    const posts = [...new Set((await redis.hKeys(key)).map((field) => field.slice(0, field.lastIndexOf(':'))))];
+    const seconds = secondsUntil(indexExpiry(start, newMonths));
+    if (seconds <= 0) await redis.del(key, ...posts.map((post) => `sigidx:${post}`));
+    else await Promise.all([redis.expire(key, seconds), ...posts.map((post) => redis.expire(`sigidx:${post}`, seconds))]);
+  }
+}
+
+/** The thumbnails of `ids` (`postId:n`) in one read; undefined for one that is not there (it has ended, or the post is over 30 days old). */
+export async function readThumbnails(ids: string[]): Promise<(Gray | undefined)[]> {
+  if (ids.length === 0) return [];
+  return (await redis.mGet(ids.map((id) => `th:${id}`))).map((text) => (text ? decodeThumbnail(text) : undefined));
+}
+
+/** A tombstone: `user` for a post that its author deleted (or that is gone), `removed` for any other delete. It closes the race with a running `rp:` step. */
+export type Gone = 'user' | 'removed';
+export const goneKind = (postId: string): Promise<string | undefined> => redis.get(`gone:${postId}`);
+export const markGone = (postId: string, kind: Gone, months: number): Promise<string> =>
+  redis.set(`gone:${postId}`, kind, { expiration: new Date(kind === 'user' ? addMonths(Date.now(), months + 1) : Date.now() + DAY) });

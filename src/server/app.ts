@@ -4,17 +4,19 @@ import { Hono } from 'hono';
 import { health, sweep, tick } from './jobs';
 import { explain, shadowReport, shadowReportMenu, status } from './menu';
 import { validate } from './settings';
-import { onPostFlairUpdate, onPostSubmit } from './triggers';
+import { onPostDelete, onPostFlairUpdate, onPostSubmit } from './triggers';
 
 export const app = new Hono();
 
-// A job or a trigger answers {} when it has nothing to say. A job may come with no body. 3.0 serves what devvit.json lists, and nothing else.
+// A job or a trigger answers {} when it has nothing to say. A job may come with no body. The post-delete route is for 3.1: devvit.json lists
+// it from the 3.1 manifest on, so in 3.0 Devvit never calls it, and the repost code stays idle (no repostMode setting: the check is off).
 type Handler = (body: never) => Promise<unknown>;
 const route = (path: string, handler: Handler) =>
   app.post(path, async (c) => c.json(((await handler((await c.req.json().catch(() => undefined)) as never)) ?? {}) as object));
 
 route('/internal/triggers/post-submit', onPostSubmit);
 route('/internal/triggers/post-flair-update', onPostFlairUpdate);
+route('/internal/triggers/post-delete', onPostDelete);
 
 route('/internal/cron/tick', tick);
 route('/internal/cron/sweep', sweep);

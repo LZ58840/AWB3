@@ -216,14 +216,22 @@ describe('signature and thumbnail encoding', () => {
   });
 
   // Format pin: these strings are stored in Redis, so the bytes must not change. Expected values are written by hand.
-  it('writes a signature as width u16, height u16, window count u8, pHash and windows (8 bytes each), big-endian, in base64', () => {
+  it('writes a signature as version u8 (1), width u16, height u16, window count u8, pHash and windows (8 bytes each), big-endian, in base64', () => {
     const landscape: Signature = { width: 640, height: 360, phash: [0x01234567, 0x89abcdef], windows: [[0xffffffff, 0], [0xdeadbeef, 0x01020304]] };
-    // 0280 0168 02 | 0123456789abcdef | ffffffff00000000 | deadbeef01020304
-    expect(encodeSignature(landscape)).toBe('AoABaAIBI0VniavN7/////8AAAAA3q2+7wECAwQ=');
-    expect(decodeSignature('AoABaAIBI0VniavN7/////8AAAAA3q2+7wECAwQ=')).toEqual(landscape);
-    const portrait: Signature = { width: 360, height: 640, phash: [0x80000000, 1], windows: [] }; // 0168 0280 00 | 8000000000000001
-    expect(encodeSignature(portrait)).toBe('AWgCgACAAAAAAAAAAQ==');
-    expect(decodeSignature('AWgCgACAAAAAAAAAAQ==')).toEqual(portrait);
+    // 01 | 0280 0168 02 | 0123456789abcdef | ffffffff00000000 | deadbeef01020304
+    expect(encodeSignature(landscape)).toBe('AQKAAWgCASNFZ4mrze//////AAAAAN6tvu8BAgME');
+    expect(decodeSignature('AQKAAWgCASNFZ4mrze//////AAAAAN6tvu8BAgME')).toEqual(landscape);
+    const portrait: Signature = { width: 360, height: 640, phash: [0x80000000, 1], windows: [] }; // 01 | 0168 0280 00 | 8000000000000001
+    expect(encodeSignature(portrait)).toBe('AQFoAoAAgAAAAAAAAAE=');
+    expect(decodeSignature('AQFoAoAAgAAAAAAAAAE=')).toEqual(portrait);
+  });
+
+  it('rejects a signature of another version, so that a later format can live next to the old entries in one hash', () => {
+    const bytes = Buffer.from(encodeSignature(signature(textured(640, 360))), 'base64');
+    expect(bytes[0]).toBe(1);
+    for (const version of [0, 2, 255]) {
+      expect(() => decodeSignature(Buffer.from([version, ...bytes.subarray(1)]).toString('base64')), `version ${version}`).toThrow('bad signature');
+    }
   });
 
   it('writes a thumbnail as width u8, height u8 and the gray levels, in base64', () => {

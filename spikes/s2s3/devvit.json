@@ -11,6 +11,7 @@
       "scope": "moderator"
     },
     "redis": true,
+    "media": true,
     "http": {
       "enable": true,
       "domains": [
@@ -70,6 +71,13 @@
         "forUserType": "moderator",
         "location": "post",
         "endpoint": "/internal/menu/probe-decode"
+      },
+      {
+        "label": "S8: canary post",
+        "description": "The app uploads one small generated image and posts it, as the app account, with the title [canary] S8 and the time",
+        "forUserType": "moderator",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/s8-canary"
       }
     ]
   },

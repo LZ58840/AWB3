@@ -123,7 +123,7 @@ async function check(sim: Sim, installations: ReturnType<Sim['install']>[], { mo
   await step(async () => {
     await sim.advance('6m');
     vi.setSystemTime(Date.now() + 2 * HOUR);
-    for (const name of SUBS) for (let i = 0; i < 8; i++) await sim.runJob('tick', { sub: name });
+    await sim.advance('45m'); // a retry waits 1, then 15 minutes: the ticks need the time, not only the count
     for (const name of SUBS) await sim.runJob('health', { sub: name });
   });
 

@@ -5,7 +5,7 @@ import type { T1, T3 } from '@devvit/web/shared';
 import { NUMBER_SETTINGS } from '../core/config';
 import { evaluateQuick, skipReason, type SkipInput } from '../core/evaluate';
 import { renderComment } from '../core/messages';
-import { effectiveMode, isAlive, isDeleted, isRemoved, postImages, skipsAsRemoved, type ImageSource } from '../core/post';
+import { effectiveMode, effectiveRepostMode, isAlive, isDeleted, isRemoved, postImages, skipsAsRemoved, type ImageSource } from '../core/post';
 import { checkSource } from '../core/rules/sourceComment';
 import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
 import { alert, reasonOf } from './alert';
@@ -17,6 +17,14 @@ const MEDIA_WAITS = 5;
 const MEDIA_EXTRA_MS = 10 * MINUTE; // one more chance for a slow gallery, after its 5 waits
 const READS = 10; // Reddit reads at one time
 
+/** What the items of one tick request have done so far: the tick keeps to its budget with it (plan 5.3) and keeps an error that an item counted. */
+export interface Tick {
+  /** An image was decoded: the tick starts no other `rp:` item (every image comes from the original path while S6 is open). */
+  decoded: boolean;
+  /** An item counted an error that its end must not erase (the fetch cap of an `rp:` item). */
+  failed: boolean;
+}
+
 /** One attempt at an item. The flow changes `rec` and `state` and calls `save` after each step that must not be done twice. */
 export interface Run {
   item: Item;
@@ -27,7 +35,12 @@ export interface Run {
   rec: PostRecord;
   state: ItemState;
   save: () => Promise<unknown>;
+  tick: Tick;
 }
+
+/** The mode that governs an item: for `rp:` the repost mode, else the mode of the quick rules (plan 5.2). */
+export const modeOf = (cfg: Config, rec: PostRecord, kind: Kind): Mode =>
+  kind === 'rp' ? effectiveRepostMode(cfg, rec.firstRepostMode ?? 'enforce') : effectiveMode(cfg, rec.firstMode);
 
 interface LogFields {
   evt: string;
@@ -36,6 +49,7 @@ interface LogFields {
   mode: Mode;
   rules?: string[];
   action?: string;
+  similarity?: number;
   reason?: string;
   error?: string;
   stack?: string;
@@ -49,7 +63,7 @@ export function logLine(startedAt: number, { evt, postId, kind, mode, rules = []
 }
 
 /** What a flow gives back to the tick: nothing, or the time to try the item again. */
-interface Outcome {
+export interface Outcome {
   retryAt?: number;
 }
 
@@ -114,8 +128,18 @@ async function ownComment(post: Post, appUserId: string): Promise<Comment | unde
   return comments.find((c) => c.authorId === appUserId);
 }
 
-/** R9: comment, distinguish and sticky, lock, remove. A marker follows each call, so a retry does only what is left. */
-async function remove({ state, save }: Run, post: Post, failures: Failure[]): Promise<void> {
+/** An attempt that was killed in the comment call may have left a comment on the post: take it as the comment of the item. */
+export async function recoverComment({ state, appUserId, save }: Run, post: Post): Promise<void> {
+  if (state.replyingAt === undefined || state.commentId !== undefined) return;
+  const found = await ownComment(post, appUserId);
+  if (found) {
+    state.commentId = found.id;
+    await save();
+  }
+}
+
+/** The comment of R9 and its sticky. A marker follows each call. Gives the comment when this attempt wrote it. */
+export async function stickyComment({ state, save }: Run, post: Post, failures: Failure[]): Promise<Comment | undefined> {
   let reply: Comment | undefined;
   if (state.commentId === undefined) {
     state.replyingAt = Date.now();
@@ -129,6 +153,13 @@ async function remove({ state, save }: Run, post: Post, failures: Failure[]): Pr
     state.distinguished = true;
     await save();
   }
+  return reply;
+}
+
+/** R9: comment, distinguish and sticky, lock, remove. A marker follows each call, so a retry does only what is left. */
+export async function remove(run: Run, post: Post, failures: Failure[]): Promise<void> {
+  const { state, save } = run;
+  await stickyComment(run, post, failures);
   if (!state.locked) {
     await post.lock();
     state.locked = true;
@@ -143,15 +174,15 @@ async function remove({ state, save }: Run, post: Post, failures: Failure[]): Pr
   }
 }
 
-/** Writes an audit entry and a log line for it, in the effective mode of the post. */
-async function record({ item, cfg, rec, startedAt }: Pick<Run, 'item' | 'cfg' | 'rec' | 'startedAt'>, more: Pick<AuditEntry, 'evt'> & Partial<AuditEntry>): Promise<void> {
-  const entry: AuditEntry = { at: Date.now(), postId: item.postId, kind: item.kind, mode: effectiveMode(cfg, rec.firstMode), ...more };
+/** Writes an audit entry and a log line for it, in the effective mode of the post (for `rp:` the repost mode; `more` can name another). */
+export async function record({ item, cfg, rec, startedAt }: Pick<Run, 'item' | 'cfg' | 'rec' | 'startedAt'>, more: Pick<AuditEntry, 'evt'> & Partial<AuditEntry>): Promise<void> {
+  const entry: AuditEntry = { at: Date.now(), postId: item.postId, kind: item.kind, mode: modeOf(cfg, rec, item.kind), ...more };
   await audit(entry);
-  logLine(startedAt, { evt: entry.evt, postId: entry.postId, kind: entry.kind, mode: entry.mode, rules: entry.rules, action: entry.action, reason: entry.reason });
+  logLine(startedAt, { evt: entry.evt, postId: entry.postId, kind: entry.kind, mode: entry.mode, rules: entry.rules, action: entry.action, similarity: entry.similarity, reason: entry.reason });
 }
 
 /** The app removed the post, and a kill came before it wrote that down: the post is removed, and the removal is the app's. */
-function removedBefore({ state }: Run, post: Post): void {
+export function removedBefore({ state }: Run, post: Post): void {
   if (state.removing && isRemoved(post)) state.removed = true;
 }
 
@@ -161,14 +192,8 @@ function removedBefore({ state }: Run, post: Post): void {
  * Otherwise the failures go to Reddit in enforce mode, and in dry-run only to the audit. The action in the audit is what Reddit shows.
  */
 async function decide(run: Run, post: Post, mode: Mode, failures: Failure[]): Promise<void> {
-  const { state, appUserId, save } = run;
-  if (state.replyingAt !== undefined && state.commentId === undefined) {
-    const found = await ownComment(post, appUserId); // an attempt was killed in the comment call: its comment may be on the post
-    if (found) {
-      state.commentId = found.id;
-      await save();
-    }
-  }
+  const { state } = run;
+  await recoverComment(run, post);
   const began = state.commentId !== undefined;
   const rules = began ? (state.rules ?? []) : failures.map((f) => f.rule);
   state.rules = rules;
@@ -185,20 +210,35 @@ export async function completeRemoval(run: Pick<Run, 'item' | 'cfg' | 'rec' | 's
   const { item, cfg, rec, state, startedAt } = run;
   if (state.commentId === undefined || state.removed) return;
   try {
+    if (state.action === 'report') {
+      // A report has no removal: its comment says "removed", so the comment goes, and the post stays.
+      if (!state.commentRemoved) await (await reddit.getCommentById(state.commentId as T1)).remove();
+      state.commentRemoved = true;
+      return;
+    }
     const post = await getPost(item.postId);
     if (!post || post.approved || !isAlive(post)) return;
     await post.remove(false);
     state.removed = true;
     state.action = 'remove';
-    await record(run, { evt: 'decision', rules: state.rules, action: 'remove' });
+    await record(run, { evt: item.kind === 'rp' ? 'repost' : 'decision', rules: state.rules, action: 'remove' });
   } catch (error) {
-    logLine(startedAt, { evt: 'error', postId: item.postId, kind: item.kind, mode: effectiveMode(cfg, rec.firstMode), reason: 'the last try at the removal failed', error: reasonOf(error) });
+    logLine(startedAt, { evt: 'error', postId: item.postId, kind: item.kind, mode: modeOf(cfg, rec, item.kind), reason: 'the last try at the removal failed', error: reasonOf(error) });
   }
 }
 
 // The post URL of images and galleries of Reddit, as src/core/post.ts reads it (the pattern is private there), and the types that the rules do not read.
 const IMAGE_POST = /^https?:\/\/(?:(?:i|preview)\.redd\.it|(?:www\.)?reddit\.com\/gallery)\//;
 const NOT_PNG_OR_JPG = /\.(?:gif|gifv|webp|mp4)(?:[?#]|$)/i;
+
+/**
+ * Plan 5.4 `new:` step 6 (3.1): an image post gets an `rp:` item when the repost check is on, whatever the skip reason is: the index holds each
+ * image post that is alive (D12), and the item decides whether the post is also searched. A post of mode off gets none (the flow ends before this
+ * call). A crosspost has the images of its parent. Without the setting `cfg.repost` is undefined and nothing is queued.
+ */
+const queueRepost = async (cfg: Config, post: Post): Promise<void> => {
+  if (cfg.repost && (post.crosspostParentId || IMAGE_POST.test(post.url))) await enqueue({ kind: 'rp', postId: post.id }, Date.now());
+};
 
 /** A skip reason that a mod, the author or the platform gives. Another reason is a setting, and a removal that was begun does not ask the settings again. */
 const CLOSED = ['approved', 'removed', 'deleted'];
@@ -233,8 +273,9 @@ async function moderateNew(run: Run): Promise<Outcome> {
   removedBefore(run, post);
   if (state.commentId !== undefined) return finishRemoval(run, post, mode);
   if (mode === 'off') {
-    // "Off: the app does nothing" (TERMS): no data about the post or its author, no audit entry, no log line, no wait for its images. The post
-    // record keeps the status, so that the sweep does not queue the post again and a later switch to enforce does not check it (D6).
+    // "Off: the app does nothing" (TERMS): no data about the post or its author, no audit entry, no log line, no wait for its images, and no repost
+    // item (the owner, 2026-11-22: Off means off). The post record keeps the status, so that the sweep does not queue the post again and a later
+    // switch to enforce does not check it (D6).
     rec.status = 'skipped:mode-off';
     return {};
   }
@@ -269,6 +310,7 @@ async function moderateNew(run: Run): Promise<Outcome> {
   if (reason) {
     rec.status = `skipped:${reason}`;
     await record(run, { evt: 'skip', reason });
+    await queueRepost(cfg, post);
     return {};
   }
 
@@ -278,6 +320,7 @@ async function moderateNew(run: Run): Promise<Outcome> {
   if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, rec.createdAt + cfg.sourceComment.hours * HOUR);
   await decide(run, post, mode, failures);
   rec.status = 'done';
+  if (!state.removed) await queueRepost(cfg, post); // a post that the app removed is not alive, so it is not stored (D12)
   return {};
 }
 

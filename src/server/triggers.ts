@@ -1,8 +1,8 @@
 // The trigger handlers add work to the queue (plan 5.1); a new post also gets its rate entry here.
-import type { OnPostFlairUpdateRequest, OnPostSubmitRequest } from '@devvit/web/shared';
+import { EventSource, type OnPostDeleteRequest, type OnPostFlairUpdateRequest, type OnPostSubmitRequest } from '@devvit/web/shared';
 import { NUMBER_SETTINGS } from '../core/config';
-import { readConfig } from './settings';
-import { enqueue, loadPost, recordRate } from './store';
+import { readConfig, repostMonths } from './settings';
+import { enqueue, loadPost, markGone, recordRate } from './store';
 
 const SKIPPED_RECHECK_MS = 48 * 3_600_000;
 
@@ -22,5 +22,20 @@ export async function onPostFlairUpdate({ post }: OnPostFlairUpdateRequest): Pro
   const rec = await loadPost(post.id);
   if (rec?.status.startsWith('skipped:') && rec.createdAt !== undefined && Date.now() - rec.createdAt < SKIPPED_RECHECK_MS) {
     await enqueue({ kind: 'new', postId: post.id }, Date.now());
+  }
+}
+
+/**
+ * Plan 5.4 `del:`: each delete and each removal queues the delete flow of the post. The delete of the author is known here, so its tombstone is
+ * written now: the earliest point that closes the race with a running `rp:` step. For any other delete the item reads the post, because an
+ * AutoModerator filter can send this event too and the post then stays checkable. The item is queued
+ * after the tombstone, also when the settings or the tombstone fail; the item then reads the post and does the work.
+ */
+export async function onPostDelete({ postId, source }: OnPostDeleteRequest): Promise<void> {
+  if (!postId) throw new Error('PostDelete has no post');
+  try {
+    if (source === EventSource.USER) await markGone(postId, 'user', repostMonths((await readConfig()).config));
+  } finally {
+    await enqueue({ kind: 'del', postId }, Date.now()); // after the tombstone, so that no tick runs the item without it
   }
 }

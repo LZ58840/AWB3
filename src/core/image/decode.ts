@@ -62,7 +62,7 @@ const MAX_MEGAPIXELS = 16;
  * The Devvit media upload limit (docs/capabilities/server/media-uploads.mdx): a Reddit image file is not larger, so no real
  * image is rejected. The cap also bounds the work that a hostile file can cost before the first check.
  */
-const MAX_BYTES = 20 * 1024 * 1024;
+export const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_ICC_BYTES = 1024 * 1024; // what an iCCP profile may inflate to; real profiles are a few KB to a few hundred KB
 const SLICE = 16 * 1024; // input per push into the inflater: deflate expands at most 1032 times, so one push gives at most 16 MB
 // jpeg-js default; a 16 MP JPEG without chroma subsampling stays under it

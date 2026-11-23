@@ -1,6 +1,6 @@
-# S2, S3 and S4 playtest app (animewallpaperbotv3)
+# S2, S3, S4 and S8 playtest app (animewallpaperbotv3)
 
-This app is a test tool. It does not moderate. It writes what Reddit sends to its log. You run it in your test subreddit r/LZ58840. You make test posts. You save the log. The agent reads the log and finishes the spikes S2, S3 and S4 of the plan (`.omc/plans/ralplan-awb3-devvit-rewrite.md`, section 2).
+This app is a test tool. It does not moderate. It writes what Reddit sends to its log. You run it in your test subreddit r/LZ58840. You make test posts. You save the log. The agent reads the log and finishes the spikes S2, S3 and S4 of the plan (`.omc/plans/ralplan-awb3-devvit-rewrite.md`, section 2). The spike S8 (step 10) is different: the menu item "S8: canary post" makes a post, and a GitHub workflow reads the log.
 
 This build is also the domain request of plan step 0.9 (spike S5). It asks Reddit to approve the fetch of `i.redd.it` and `preview.redd.it`.
 
@@ -193,6 +193,51 @@ The app can fetch only after Reddit approves the two domains. The request is sen
 3. Make three new image posts as u/LZ58842, or click "S2: dump post" on old posts. Save the log again (step 8). The `s6` lines show the answer of the fetch: status, type, size and the first 16 bytes.
 
 You can also turn the fetch probe on before the approval. The log then shows the error text of the refused fetch. That text is also a result.
+
+## Step 10. The canary chain (S8)
+
+The question: can CI run the canary of plan section 7.7? S8 passes when all 4 checks hold:
+
+1. CI logs in with the secret `DEVVIT_AUTH_TOKEN`, and the login still works 48 hours later.
+2. `media.upload` and `submitPost` make an image post that has a gallery.
+3. The post of the app itself sends the trigger `onPostSubmit`.
+4. `timeout 120 devvit logs --json` ends with the canary line.
+
+The menu item "S8: canary post" uploads one small PNG that the app makes (`media.upload`) and posts it as an image post, as the app account. The title is `[canary] S8` and the time. The app writes one line with `"evt":"s8"` to its log. The workflow `.github/workflows/s8-canary.yml` reads the last hour of the log and does the checks. It starts only by hand.
+
+On 2026-11-22, r/LZ58840 has the spike v0.0.1.14 installed. The main app 3.0.0 is on r/animewallpaperbo_dev2. Both are the app `animewallpaperbotv3`. A playtest or an upload of the spike replaces the installed version on r/LZ58840 only.
+
+The Devvit documentation does not describe `DEVVIT_AUTH_TOKEN`. The facts about the token below come from the CLI source (`node_modules/@devvit/cli`, version 0.15.3, files `lib/auth/AuthTokenStore.js` and `commands/login.js`). The run of the workflow shows if they are right.
+
+1. Make a token for CI. Use a separate login, not your normal one:
+
+   ```bash
+   DEVVIT_ROOT_DIR=$HOME/devvit-ci npx devvit login
+   ```
+
+   Log in as the Reddit account that registered the app. The CLI saves the token in the file `$HOME/devvit-ci/.devvit/token` (one line of text). Do not use your normal login for CI. `npx devvit login` and `npx devvit logout` revoke the token that is in the token file. A later login on this machine would then stop CI.
+2. Open https://github.com/LZ58840/AWB3/settings/secrets/actions and click "New repository secret". Name: `DEVVIT_AUTH_TOKEN`. Secret: the whole text of `$HOME/devvit-ci/.devvit/token`. Click "Add secret". Keep the folder `$HOME/devvit-ci` until item 10: you need it to revoke the token. Write down the time: T0. The token has the scope `*`: it gives full access to your Reddit account. Never put it in a repo file, a command line, a chat or an issue.
+3. Commit this change and push it to `main`. GitHub shows "Run workflow" only for a workflow file on the default branch. The workflow has no push trigger: it runs only when you start it.
+4. Install the new spike build:
+
+   ```bash
+   cd spikes/s2s3
+   npx devvit playtest r/LZ58840
+   ```
+
+   When the CLI says that the app is installed, press Ctrl+C. The build stays installed.
+5. Wait until it is at least 1 hour after T0. The access part of the token ends after about 1 hour (the usual time of Reddit). Then each CI run must refresh it. This is what check 1 tests.
+6. As the moderator, click "S8: canary post" (three-dot menu of the subreddit page). The toast says `S8: logged [canary] S8` and the time. After a few seconds r/LZ58840 shows a new image post with this title. The app account made it. If the toast says "Something went wrong", see step 7b for what to copy.
+7. Within 1 hour of the click, run the workflow: open https://github.com/LZ58840/AWB3/actions/workflows/s8-canary.yml, click "Run workflow" and keep the branch `main`. A run takes about 4 minutes. The step "Check the canary lines" prints the s8 line and `S8 checks 2, 3 and 4 pass`. When the run has ended, run it a second time. If the second run fails with `Not currently logged in`, the refresh part of the token works only once: do not wait for item 8, go to item 9.
+8. At least 48 hours after T0: do item 6 again, then item 7 once. Green means that check 1 holds after 48 hours. A run without a new click fails on purpose: it reads only the last hour of the log.
+9. Send the agent:
+   - The result of each run (green or red), its date and time, and T0.
+   - The s8 line that the first run printed. Its key `submit` holds the id of the post, or an error text. An error text that says "created asynchronously" is normal for an image post. Send any other error text of `upload` or `submit` too.
+   - For a red run: the first line that starts with `FAIL`, or the error text of the step "Read the app log".
+   - Whether r/LZ58840 shows the canary post with its image.
+
+   Never send the token.
+10. When S8 ends (green or red), revoke the token: `DEVVIT_ROOT_DIR=$HOME/devvit-ci npx devvit logout`. Then delete the secret `DEVVIT_AUTH_TOKEN` in GitHub and run `rm -r $HOME/devvit-ci`. A deleted secret alone does not revoke the token.
 
 ## Build by hand (not needed)
 

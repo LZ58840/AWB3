@@ -1,7 +1,7 @@
 // The mod menus (plan 9): "AWB: status" and "AWB: explain" show facts from Redis in the info form of devvit.json; "AWB: shadow report" asks
 // for the days in a form and shows the report of shadow.ts in the same info form.
 import type { MenuItemRequest, UiResponse } from '@devvit/web/shared';
-import type { AuditEntry, ItemState, ShadowEntry } from './store';
+import type { AuditEntry, ItemState, RepostRecord, ShadowEntry } from './store';
 import { isShadow, loadPost, loadPosts, queueStats, readHealth, recentAudit } from './store';
 import { readConfig } from './settings';
 import { buildReport, COMMENT_READS, isQuickAction, p95, SHADOW_DAYS, type ShadowReport } from './shadow';
@@ -65,10 +65,20 @@ export async function status(): Promise<UiResponse> {
 
 function itemLine(kind: string, s: ItemState): string {
   const decision = [s.action, s.rules?.length ? `rules ${s.rules.join(', ')}` : undefined].filter(Boolean).join('; ');
-  const steps = [s.commentId && 'comment', s.distinguished && 'distinguish', s.locked && 'lock', s.removed && 'removal'].filter((step) => typeof step === 'string');
-  const counters = [plural(s.leases, 'lease'), plural(s.kills, 'kill'), plural(s.errors, 'error'), plural(s.mediaWaits, 'media wait')].join(', ');
+  const steps = [s.commentId && 'comment', s.distinguished && 'distinguish', s.locked && 'lock', s.commentRemoved && 'comment removal', s.reported && 'report', s.removed && 'removal'].filter((step) => typeof step === 'string');
+  const waits = kind === 'rp' ? plural(s.fetchErrors ?? 0, 'fetch error') : plural(s.mediaWaits, 'media wait');
+  const counters = [plural(s.leases, 'lease'), plural(s.kills, 'kill'), plural(s.errors, 'error'), waits].join(', ');
   return `${kind}: ${[decision, counters, steps.length > 0 ? `${list(steps)} done` : '', s.error ? `error: ${s.error}` : ''].filter(Boolean).join('; ')}`;
 }
+
+/** The repost numbers of a post (plan 9): the images done, and for each match the numbers of the three stages. */
+const repostLines = ({ status, next, matches }: RepostRecord): string[] => [
+  `Repost: ${status ?? 'running'}; ${plural(next, 'image')} checked`,
+  ...matches.map(
+    (m) =>
+      `Repost match for image #${m.n}: post ${m.matchPostId}, image #${m.matchN}; gate distance ${m.gate} (${m.variant}); NCC ${m.ncc.toFixed(2)}; changed tiles ${m.changedTiles}; largest block ${m.largestBlock}; similarity ${m.similarity.toFixed(2)}%`,
+  ),
+];
 
 export async function explain({ targetId }: MenuItemRequest): Promise<UiResponse> {
   const rec = await loadPost(targetId);
@@ -77,8 +87,10 @@ export async function explain({ targetId }: MenuItemRequest): Promise<UiResponse
     `Post ${targetId}`,
     `Status: ${rec.status}`,
     `First mode: ${rec.firstMode}`,
+    ...(rec.firstRepostMode === undefined ? [] : [`First repost mode: ${rec.firstRepostMode}`]),
     ...(rec.createdAt === undefined ? [] : [`Created: ${new Date(rec.createdAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`]),
     ...Object.entries(rec.items).map(([kind, state]) => itemLine(kind, state)),
+    ...(rec.repost === undefined ? [] : repostLines(rec.repost)),
   ]);
 }
 

@@ -1,8 +1,8 @@
-// Spikes S2, S3 and S4 of the AWB3 plan (section 2), S5 and the local part of S6. This app only writes JSON lines to its log (read
-// them with `devvit logs`, see ../README.md). Each line has the key s2, s3, s4 or s6. The script extract.mjs reads the lines.
-// Only the menu item "S3: app comments and removes this post" changes the subreddit.
-import { context, reddit, redis, settings, type Post } from '@devvit/web/server';
-import { decode as decodePng } from 'fast-png';
+// Spikes S2, S3 and S4 of the AWB3 plan (section 2), S5 and the local part of S6, and S8. This app only writes JSON lines to its log (read
+// them with `devvit logs`, see ../README.md). Each line has the key s2, s3, s4, s6 or evt (S8). The script extract.mjs reads the s2 to s6 lines.
+// Only the menu items "S3: app comments and removes this post" and "S8: canary post" change the subreddit.
+import { context, media, reddit, redis, settings, type Post } from '@devvit/web/server';
+import { decode as decodePng, encode as encodePng } from 'fast-png';
 import { decode as decodeJpeg } from 'jpeg-js';
 import type { MenuItemRequest, T3, UiResponse } from '@devvit/web/shared';
 import { Hono, type Context } from 'hono';
@@ -242,6 +242,30 @@ menu('/internal/menu/probe-limits', async () => {
 menu('/internal/menu/probe-decode', async ({ targetId }) => {
   await probeDecode(targetId as T3);
   return `S4: logged the decode of ${targetId}`;
+});
+
+// S8: the canary chain of plan 7.7 in one click. The app makes the image (all rows alike, so the PNG has about 5 KB): no fetch is needed.
+// Devvit makes an image post later, so submitPost can throw "is being created asynchronously" although the post comes. The error is a
+// result, not a failure. The trigger lines (s3, s2) of the new post show the rest: that the trigger came, and the gallery.
+const canaryImage = () => {
+  const [width, height] = [640, 360];
+  const data = new Uint8Array(width * height * 3);
+  for (let i = 0; i < width * height; i++) {
+    const red = (255 * (i % width)) / width;
+    data.set([red, 255 - red, 128], i * 3);
+  }
+  return `data:image/png;base64,${Buffer.from(encodePng({ width, height, data, channels: 3 })).toString('base64')}`;
+};
+
+menu('/internal/menu/s8-canary', async () => {
+  const title = `[canary] S8 ${new Date().toISOString()}`;
+  const upload = await attempt(() => media.upload({ url: canaryImage(), type: 'image' }));
+  const submit =
+    'ok' in upload
+      ? await attempt(async () => ({ id: (await reddit.submitPost({ subredditName: context.subredditName, title, kind: 'image', imageUrls: [upload.ok.mediaUrl] })).id }))
+      : { skipped: 'the upload failed' };
+  log({ evt: 's8', at: Date.now(), title, upload, submit });
+  return `S8: logged ${title}`;
 });
 
 app.onError((error, c) => {

@@ -64,16 +64,16 @@ vitest(
 # Pin the seed, or run these tests with --force.
 vitest(
     "test_rest",
-    # The flow tests compare their comments with the legacy texts of test/core.
-    tests = [glob("test/**", exclude = ["test/core/**", "test/image/**", "test/spike/**", "test/spikes/**", "test/calibration/**", PRIVATE]), glob("tools/red-first.*"), glob("tools/calibrate.*"), glob("tools/legacy_settings.*"), file("test/core/appendix.ts"), file("test/core/legacyText.ts")],
+    # The flow tests compare their comments with the legacy texts of test/core, and the repost flows read the images through test/image/helpers.ts.
+    tests = [glob("test/**", exclude = ["test/core/**", "test/image/**", "test/spike/**", "test/spikes/**", "test/calibration/**", PRIVATE]), glob("tools/red-first.*"), glob("tools/calibrate.*"), glob("tools/legacy_settings.*"), file("test/core/appendix.ts"), file("test/core/legacyText.ts"), file("test/image/helpers.ts")],
     srcs = [glob("src/**"), glob("devvit.json")],
     flags = "--passWithNoTests",
 )
 
-# The S2/S3 playtest app (spikes/s2s3) and its tests.
+# The S2/S3 playtest app (spikes/s2s3) and its tests. The S8 test reads the workflow of S8.
 vitest(
     "test_spikes",
-    tests = [glob("test/spikes/**")],
+    tests = [glob("test/spikes/**"), file(".github/workflows/s8-canary.yml")],
     srcs = [glob("spikes/**", exclude = ["spikes/**/dist/**", "spikes/**/spike-logs*", "spikes/**/spike-images/**"])],
     flags = "test/spikes",
 )

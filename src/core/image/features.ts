@@ -215,28 +215,32 @@ export function variants(g: Gray): QueryVariant[] {
 
 // ---- storage format (Redis holds strings, so bytes go as base64) ----
 
-// Signature bytes: width u16, height u16, window count u8, then pHash and windows as 8 bytes each (big-endian).
+// Signature bytes: version u8 (1), width u16, height u16, window count u8, then pHash and windows as 8 bytes each (big-endian). A later format gets
+// another version, and the entries of the old one stay readable as "bad" (the search skips and deletes them).
+const SIGNATURE_VERSION = 1;
+
 export function encodeSignature(s: Signature): string {
-  const b = Buffer.alloc(5 + 8 * (1 + s.windows.length));
-  b.writeUInt16BE(s.width, 0);
-  b.writeUInt16BE(s.height, 2);
-  b[4] = s.windows.length;
+  const b = Buffer.alloc(6 + 8 * (1 + s.windows.length));
+  b[0] = SIGNATURE_VERSION;
+  b.writeUInt16BE(s.width, 1);
+  b.writeUInt16BE(s.height, 3);
+  b[5] = s.windows.length;
   [s.phash, ...s.windows].forEach(([hi, lo], i) => {
-    b.writeUInt32BE(hi, 5 + 8 * i);
-    b.writeUInt32BE(lo, 9 + 8 * i);
+    b.writeUInt32BE(hi, 6 + 8 * i);
+    b.writeUInt32BE(lo, 10 + 8 * i);
   });
   return b.toString('base64');
 }
 
 export function decodeSignature(text: string): Signature {
   const b = Buffer.from(text, 'base64');
-  if (b.length < 13 || b.length !== 5 + 8 * (1 + b[4]!)) throw new Error('bad signature');
-  const hash = (i: number): Hash => [b.readUInt32BE(5 + 8 * i), b.readUInt32BE(9 + 8 * i)];
+  if (b.length < 14 || b[0] !== SIGNATURE_VERSION || b.length !== 6 + 8 * (1 + b[5]!)) throw new Error('bad signature');
+  const hash = (i: number): Hash => [b.readUInt32BE(6 + 8 * i), b.readUInt32BE(10 + 8 * i)];
   return {
-    width: b.readUInt16BE(0),
-    height: b.readUInt16BE(2),
+    width: b.readUInt16BE(1),
+    height: b.readUInt16BE(3),
     phash: hash(0),
-    windows: Array.from({ length: b[4]! }, (_, i) => hash(i + 1)),
+    windows: Array.from({ length: b[5]! }, (_, i) => hash(i + 1)),
   };
 }
 

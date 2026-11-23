@@ -43,8 +43,11 @@ export const REMOVAL = (text: string) => [
 export interface PostRecord {
   status: string;
   firstMode: string;
+  firstRepostMode?: string;
   createdAt?: number;
   items: Record<string, Record<string, unknown>>;
+  /** The state of the `rp:` item: its status (none while it runs), the images checked, and the best match of each image. */
+  repost?: { status?: string; next: number; matches: Record<string, unknown>[] };
 }
 export const recordOf = async (sim: Sim, postId: string): Promise<PostRecord | undefined> => {
   const key = (await sim.keys()).find((entry) => entry.key === `post:${postId}`);

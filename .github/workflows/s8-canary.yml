@@ -1,0 +1,44 @@
+name: s8-canary
+
+# Spike S8 of the plan (section 2; section 7.7 is the later canary). The owner starts it by hand: it has no push, pull_request or schedule
+# trigger. It logs in to Devvit with the repo secret DEVVIT_AUTH_TOKEN and reads the last hour of the log of the spike app in r/LZ58840.
+# Click "S8: canary post" in r/LZ58840 before each run (spikes/s2s3/README.md, step 10).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      # As in app.yml: no install script of a dependency (devvit logs needs none).
+      - run: npm ci --ignore-scripts
+      # devvit logs does not end by itself: timeout stops it after 120 s (exit code 124, the normal end). Any other exit code fails the step;
+      # code 2 with "Not currently logged in" means that the token does not work (check 1). The step runs in the runner temp folder: in the
+      # repo folder the CLI refuses to start, because devvit.json names dist/server/index.cjs and nothing builds it here. Only this step gets the token.
+      - name: Read the app log
+        env:
+          DEVVIT_AUTH_TOKEN: ${{ secrets.DEVVIT_AUTH_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP"
+          timeout 120 "$GITHUB_WORKSPACE/node_modules/.bin/devvit" logs r/LZ58840 animewallpaperbotv3 --since 1h --json > s8.jsonl || [ $? -eq 124 ]
+      # The log has real names of Reddit users. The output of this step shows the s8 line and nothing else of the log.
+      - name: Check the canary lines
+        run: |
+          cd "$RUNNER_TEMP"
+          echo "log lines: $(wc -l < s8.jsonl)"
+          # The app writes each record as JSON text. devvit logs --json writes that text as a string, so each quote of a record shows as \".
+          grep -F '\"evt\":\"s8\"' s8.jsonl || { echo 'FAIL (4): the log has no s8 line. Click "S8: canary post", then run this workflow again within 1 hour.'; exit 1; }
+          grep -F '\"s3\":\"onPostSubmit\"' s8.jsonl | grep -F '[canary] S8' > /dev/null || { echo "FAIL (3): no onPostSubmit trigger line for the canary post. The trigger did not come for the post of the app."; exit 1; }
+          grep -F '\"s2\":\"post\"' s8.jsonl | grep -F '[canary] S8' | grep -F '\"gallery\":[{' > /dev/null || { echo "FAIL (2): the post line of the canary post has no gallery."; exit 1; }
+          echo 'S8 checks 2, 3 and 4 pass. Check 1 passes when the step "Read the app log" is green.'

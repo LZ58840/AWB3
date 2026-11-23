@@ -1,16 +1,19 @@
 // Spikes S2 and S3 (plan section 2), S5 and the local part of S6: the playtest app in spikes/s2s3 writes what Reddit sends, and what
 // the API answers, to the log with console.log. The harness of @devvit/test drives each route here; the test reads the JSON lines back.
+// S8 (the canary chain) adds one menu item and the workflow .github/workflows/s8-canary.yml; its tests are at the end of this file.
 // extract.test.ts tests the script that reads the real log.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RunAs } from '@devvit/protos/types/devvit/plugin/redditapi/common/common_msg.js';
 import { Header } from '@devvit/shared-types/Header.js';
 import { parseAppConfigJson } from '@devvit/shared-types/schemas/config-file.v1.js';
 import { createDevvitTest, type DevvitFixtures } from '@devvit/test/server/vitest';
 import { context, reddit } from '@devvit/web/server';
-import { encode as encodePng } from 'fast-png';
+import { decode as decodePng, encode as encodePng } from 'fast-png';
 import { encode as encodeJpeg } from 'jpeg-js';
 import { afterAll, expect, onTestFinished, vi } from 'vitest';
 import devvit from '../../spikes/s2s3/devvit.json';
@@ -48,9 +51,10 @@ test('devvit.json: the app that the owner registered, with Reddit, Redis and the
   expect(config.permissions.reddit).toMatchObject({ enable: true, scope: 'moderator' });
   expect(config.permissions.redis).toBe(true);
   expect(config.permissions.http).toEqual({ enable: true, domains: ['i.redd.it', 'preview.redd.it'] });
+  expect(config.permissions.media).toBe(true); // S8: media.upload (Devvit docs, "Media Uploads": enable the media permission)
 });
 
-test('devvit.json: six triggers, six moderator menu items, a fetch switch and a select setting', () => {
+test('devvit.json: six triggers, seven moderator menu items, a fetch switch and a select setting', () => {
   expect(Object.keys(devvit.triggers)).toEqual([
     'onPostSubmit', 'onPostFlairUpdate', 'onPostDelete', 'onCommentCreate', 'onAutomoderatorFilterPost', 'onModAction',
   ]);
@@ -61,6 +65,7 @@ test('devvit.json: six triggers, six moderator menu items, a fetch switch and a 
     ['S3: probe platform', 'subreddit', 'moderator'],
     ['S4: WebAssembly and Redis', 'subreddit', 'moderator'],
     ['S4: decode this post', 'post', 'moderator'],
+    ['S8: canary post', 'subreddit', 'moderator'],
   ]);
   expect(devvit.settings.subreddit).toMatchObject({ fetchProbe: { type: 'boolean', defaultValue: false }, probeSelect: { type: 'select' } });
 });
@@ -518,4 +523,100 @@ test('menu "S4: decode this post" logs the status of the fetch, then a decode er
   addPost(mocks);
   await decodePost();
   expect(lines()).toMatchObject([{ s4: 'fetch', status: 403, contentType: 'text/html' }, { s4: 'decode', error: expect.stringContaining('not a PNG or JPEG') }]);
+});
+
+// S8, the canary chain of plan 7.7: one menu item uploads a PNG that the app makes (media.upload) and posts it as an image post, as the app.
+const NOW = new Date('2026-11-22T18:30:00.000Z');
+const TITLE = '[canary] S8 2026-11-22T18:30:00.000Z';
+const MEDIA_URL = 'https://i.redd.it/bogus-for-testing/media-1.png'; // the answer of the media mock of @devvit/test to the first upload
+const canaryClick = () => menu(endpointOf('S8: canary post'), { location: 'subreddit', targetId: 't5_testsub' });
+/** The title has the time. Only Date is fake, so the async mocks still run. */
+const clockAtNow = () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => void vi.useRealTimers());
+  vi.setSystemTime(NOW);
+};
+
+test('menu "S8: canary post" uploads one generated PNG as a data URL, submits an image post with the uploaded URL as the app, and logs one s8 line', async ({ mocks }) => {
+  const lines = capture();
+  clockAtNow();
+  const submit = vi.spyOn(mocks.reddit.linksAndComments.plugin, 'Submit');
+  const res = await canaryClick();
+  expect([res.status, await res.json()]).toEqual([200, { showToast: `S8: logged ${TITLE}` }]);
+  expect(mocks.media.uploads).toEqual([{ type: 'image', url: expect.stringMatching(/^data:image\/png;base64,/) }]);
+  const image = decodePng(Buffer.from(mocks.media.uploads[0]!.url.split(',')[1]!, 'base64')); // a real PNG
+  expect([image.width, image.height]).toEqual([640, 360]);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'image', sr: 'testsub', title: TITLE, imageUrls: [MEDIA_URL], runAs: RunAs.APP }), expect.anything());
+  expect(lines()).toEqual([{ evt: 's8', at: NOW.getTime(), title: TITLE, upload: { ok: { mediaId: 'media-1', mediaUrl: MEDIA_URL } }, submit: { ok: { id: expect.stringMatching(/^t3_/) } } }]);
+});
+
+test('menu "S8: canary post": a submit with no post id (Devvit makes an image post later, and then throws) is logged as an error; the route answers 200', async ({ mocks }) => {
+  const lines = capture();
+  clockAtNow();
+  vi.spyOn(mocks.reddit.linksAndComments.plugin, 'Submit').mockResolvedValue({ json: { errors: [] } } as never);
+  expect((await canaryClick()).status).toBe(200);
+  expect(lines()).toEqual([{ evt: 's8', at: NOW.getTime(), title: TITLE, upload: { ok: expect.objectContaining({ mediaUrl: MEDIA_URL }) }, submit: { error: expect.stringContaining('asynchronously') } }]);
+});
+
+test('menu "S8: canary post": a failed upload is logged, nothing is submitted, and the route answers 200', async ({ mocks }) => {
+  const lines = capture();
+  clockAtNow();
+  const submit = vi.spyOn(mocks.reddit.linksAndComments.plugin, 'Submit');
+  vi.spyOn(mocks.media.plugin, 'Upload').mockRejectedValue(new Error('media is off'));
+  expect((await canaryClick()).status).toBe(200);
+  expect(submit).not.toHaveBeenCalled();
+  expect(lines()).toEqual([{ evt: 's8', at: NOW.getTime(), title: TITLE, upload: { error: 'Error: media is off' }, submit: { skipped: 'the upload failed' } }]);
+});
+
+// The workflow cannot run here: it reads the log with the token of the owner. So the tests read the file, and run its check step (plain
+// bash) on the lines of the app. BUILD lists the file as an input of test_spikes.
+const workflowFile = fileURLToPath(new URL('../../.github/workflows/s8-canary.yml', import.meta.url));
+const yaml = createRequire(import.meta.url)('js-yaml') as { safeLoad(text: string): any }; // js-yaml 3 has no types (see tools/legacy_settings.ts)
+type Step = { name?: string; env?: Record<string, string>; run?: string };
+const workflowSteps = () => yaml.safeLoad(readFileSync(workflowFile, 'utf8')).jobs.canary.steps as Step[];
+const stepNamed = (name: string) => workflowSteps().find((step) => step.name === name)!;
+
+test('S8 workflow: started by hand only; the secret goes to the one step that logs in; the log reader ends after 120 s', () => {
+  const text = readFileSync(workflowFile, 'utf8');
+  const doc = yaml.safeLoad(text);
+  expect(Object.keys(doc.on)).toEqual(['workflow_dispatch']); // no push, no pull_request, no schedule
+  expect(doc.permissions).toEqual({ contents: 'read' });
+  expect([doc.env, doc.jobs.canary.env]).toEqual([undefined, undefined]); // no step gets the token from a wider scope
+  const read = stepNamed('Read the app log');
+  expect(read.env).toEqual({ DEVVIT_AUTH_TOKEN: '${{ secrets.DEVVIT_AUTH_TOKEN }}' });
+  expect(workflowSteps().filter((step) => step.env)).toEqual([read]);
+  expect(text.match(/secrets\./g)).toHaveLength(1);
+  expect(text).not.toContain('upload-artifact'); // the log has the names of real Reddit users: no step keeps it as an artifact
+  expect(read.run).toMatch(/timeout 120 \S*devvit" logs r\/LZ58840 animewallpaperbotv3 .*--json .*\[ \$\? -eq 124 \]/); // exit code 124 = the timeout; any other code fails the step
+});
+
+test('S8 workflow: its checks pass on the lines that the app writes for the canary chain, and each check fails when its line is missing', async ({ mocks }) => {
+  const lines = capture({ starts: true });
+  clockAtNow();
+  await canaryClick();
+  // Reddit makes the post (an image, so it has a gallery) and sends the trigger. The author is the app.
+  addPost(mocks, { id: 't3_canary', title: TITLE, author: context.appName, gallery: [{ url: 'https://i.redd.it/canary1.png', width: 640, height: 360, status: 1 }] });
+  await trigger('onPostSubmit', { type: 'PostSubmit', post: { id: 't3_canary', title: TITLE }, author: { name: context.appName } });
+  const all = lines();
+  // devvit logs --json writes a console.log line as JSON with the record as a string in "message" (see extract.test.ts).
+  const run = (records: Line[]) => {
+    writeFileSync(join(work, 's8.jsonl'), records.map((record) => JSON.stringify({ severity: 1, message: JSON.stringify(record) })).join('\n'));
+    return spawnSync('bash', ['-e', '-c', stepNamed('Check the canary lines').run!], { env: { PATH: process.env.PATH, RUNNER_TEMP: work }, encoding: 'utf8' });
+  };
+  const check = (records: Line[]) => {
+    const { status, stdout } = run(records);
+    return [status, stdout.match(/FAIL \(\d\)/)?.[0] ?? 'no FAIL'];
+  };
+  const otherPost = (record: Line) => (record.s3 ? { ...record, body: { ...record.body, post: { ...record.body.post, title: 'S2-01 png 1920x1080 single' } } } : record);
+  expect(check(all)).toEqual([0, 'no FAIL']);
+  expect(check(all.filter((record) => record.evt !== 's8'))).toEqual([1, 'FAIL (4)']);
+  expect(check(all.filter((record) => record.s3 !== 'onPostSubmit'))).toEqual([1, 'FAIL (3)']);
+  expect(check(all.map(otherPost))).toEqual([1, 'FAIL (3)']); // the trigger of another post does not count
+  expect(check(all.map((record) => (record.s2 ? { ...record, gallery: [] } : record)))).toEqual([1, 'FAIL (2)']);
+  // The log has the names of real Reddit users, in the lines that the checks read. The output of the step shows the s8 line and nothing else of it.
+  const NAME = 'some_real_user';
+  const named = (record: Line) => (record.s3 ? { ...record, body: { ...record.body, author: { name: NAME } } } : record.s2 ? { ...record, authorName: NAME } : record);
+  expect(JSON.stringify(all.map(named)).split(NAME).length - 1).toBeGreaterThanOrEqual(2); // the post line and the trigger line have the name
+  expect(check(all.map(named))).toEqual([0, 'no FAIL']);
+  expect(run(all.map(named)).stdout).not.toContain(NAME);
 });
