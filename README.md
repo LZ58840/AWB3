@@ -1,11 +1,11 @@
 ![](https://raw.githubusercontent.com/LZ58840/AnimewallpaperBot/main/banner.png)
-# AnimewallpaperBot v3.0
+# AnimewallpaperBot v3.0.1
 A specialized moderation app for /r/Animewallpaper and /r/AnimePhoneWallpapers. It replaces the legacy AnimewallpaperBot (v2.7.0) and runs on the Reddit Developer Platform (Devvit) as `animewallpaperbotv3`.
 
 - [Terms of Use](https://www.reddit.com/r/Animewallpaper/wiki/awb-terms)
 - [Privacy Policy](https://www.reddit.com/r/Animewallpaper/wiki/awb-privacy)
 
-Version 3.0 makes no external HTTP requests. Version 3.0 has no repost check. Version 3.1 adds it.
+Version 3.0.1 makes no external HTTP requests. Version 3.0.1 has no repost check. Version 3.1 adds it.
 
 ## Features
 - Flair Rules (`flairRules`)
@@ -52,7 +52,7 @@ Notes on the checks:
 - If Reddit did not finish an image, AWB3 waits. After about 16 minutes, it checks the post with the images that are ready.
 - The rate limit rule and the source comment rule apply to every post, with or without an image.
 - AWB3 checks a post that AutoModerator holds for review.
-- AWB3 does not ban users. Version 3.0 does not report posts.
+- AWB3 does not ban users. Version 3.0.1 does not report posts.
 
 AWB3 does not check these posts:
 - a post that a moderator approved;
@@ -141,7 +141,7 @@ If the same alert repeats, contact the author. See [Contact](#contact).
 - `health` - runs every 15 minutes. Sends alerts. Writes one summary of the shadow report each day, when the mode is not Off.
 
 ## Data
-Each installation has its own storage in Redis. Redis holds no post titles, no post bodies, and no URLs. AWB3 keeps the user ID of an author only in the rate-limit record. Version 3.0 does not download images. It stores no image data.
+Each installation has its own storage in Redis. Redis holds no post titles, no post bodies, and no URLs. AWB3 keeps the user ID of an author only in the rate-limit record. Version 3.0.1 does not download images. It stores no image data.
 
 | Data | What it holds | How long |
 |---|---|---|
@@ -160,7 +160,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 - To remove the app, uninstall it. Devvit deletes the data and the settings of the installation. You cannot recover them.
 
 ## Changes from v2.7.0
-- AWB3 has no repost check in version 3.0.
+- AWB3 has no repost check in version 3.0.1.
 - AWB3 reads install settings. The legacy bot read the wiki page `awb`. The install settings page rejects a bad value. A rule with a bad setting is off, and AWB3 sends the alert `config`. The legacy bot stopped all moderation without a message.
 - AWB3 numbers the images in a comment by their position in the gallery. The legacy bot numbered only the images that failed.
 - The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself.
