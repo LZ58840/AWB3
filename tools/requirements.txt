@@ -13,7 +13,7 @@ praw==8.0.3
 prawcore==4.0.0
 Pygments==2.21.0
 pytest==9.2.0
-PyYAML==6.0.3
+PyYAML==6.0.4
 requests==2.34.2
 update_checker==1.0.1
 urllib3==2.8.0
