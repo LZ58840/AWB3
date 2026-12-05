@@ -14,6 +14,8 @@ updates:
       # js-yaml 4+ reads YAML 1.2 (010 = 10). The legacy bot reads the awb wiki page with PyYAML (YAML 1.1); js-yaml 3 agrees with it.
       - dependency-name: js-yaml
         update-types: ['version-update:semver-major']
+      # It must equal the ioredis-mock of @devvit/test: test/sim/sim.ts gives the second installation a Redis of the root copy. Bump it with the devvit group.
+      - dependency-name: ioredis-mock
   - package-ecosystem: pip
     directory: /tools # tools/requirements.txt
     schedule:
