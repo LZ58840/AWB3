@@ -54,7 +54,7 @@ test('devvit.json: the app that the owner registered, with Reddit, Redis and the
   expect(config.permissions.media).toBe(true); // S8: media.upload (Devvit docs, "Media Uploads": enable the media permission)
 });
 
-test('devvit.json: six triggers, seven moderator menu items, a fetch switch and a select setting', () => {
+test('devvit.json: six triggers, eight moderator menu items, a fetch switch and a select setting', () => {
   expect(Object.keys(devvit.triggers)).toEqual([
     'onPostSubmit', 'onPostFlairUpdate', 'onPostDelete', 'onCommentCreate', 'onAutomoderatorFilterPost', 'onModAction',
   ]);
@@ -66,6 +66,7 @@ test('devvit.json: six triggers, seven moderator menu items, a fetch switch and 
     ['S4: WebAssembly and Redis', 'subreddit', 'moderator'],
     ['S4: decode this post', 'post', 'moderator'],
     ['S8: canary post', 'subreddit', 'moderator'],
+    ['S6: scan 50 posts', 'subreddit', 'moderator'],
   ]);
   expect(devvit.settings.subreddit).toMatchObject({ fetchProbe: { type: 'boolean', defaultValue: false }, probeSelect: { type: 'select' } });
 });
@@ -292,6 +293,164 @@ test('S6: a failed fetch (domain not approved yet) is logged; a post without suc
   ]);
 });
 
+// S6 scan (plan section 10, week 6): the rendition of the last 50 image posts of r/Animewallpaper; pass when > 95% are a 320–1080 px JPEG or PNG.
+const SCAN = 'S6: scan 50 posts';
+const jpegs = new Map<string, Uint8Array>(); // encoded once per size: 100 encodes made a test slow under full-suite load
+const jpegOf = (width: number, height: number) => {
+  const key = `${width}x${height}`;
+  if (!jpegs.has(key)) jpegs.set(key, new Uint8Array(encodeJpeg({ data: new Uint8Array(width * height * 4).fill(200), width, height }, 80).data));
+  return jpegs.get(key)!.slice(); // a Response may own its bytes
+};
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** A post of the listing: n gives the ids; the enriched thumbnail is t<n>.jpg on preview.redd.it, 320x180, unless `enriched` says otherwise. */
+const scanPost = (n: number, enriched: () => Promise<unknown> = async () => ({ image: { url: `https://preview.redd.it/t${n}.jpg?s=x`, width: 320, height: 180 }, isObfuscatedDefault: false })) => ({
+  id: `t3_s${n}`, url: `https://i.redd.it/g${n}.png`, gallery: [{ url: `https://preview.redd.it/g${n}.png?auto=webp&s=y`, width: 3840, height: 2160, status: 1 }], getEnrichedThumbnail: enriched,
+});
+const listing = (...posts: object[]) => vi.spyOn(reddit, 'getNewPosts').mockReturnValue({ all: async () => posts } as never);
+/** fetch by URL: a thumbnail t<n>.jpg gives a 320x180 JPEG (WebP for the ids in `webp`), a gallery URL gives a PNG head. */
+const scanFetch = (webp: number[] = []) =>
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    const n = Number(/\/[tg](\d+)\./.exec(url)?.[1]);
+    if (url.includes('/g')) return new Response(PNG_HEAD, { status: 200, headers: { 'content-type': 'image/png', 'content-length': '9000000' } });
+    return webp.includes(n) ? new Response(WEBP, { status: 200, headers: { 'content-type': 'image/webp' } }) : new Response(jpegOf(320, 180), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  });
+
+test('menu "S6: scan 50 posts" reads 100 posts of r/Animewallpaper, keeps the first 50 image posts, fetches two URLs of each as image/jpeg, and logs one line per post and a summary', async () => {
+  const lines = capture();
+  const text = { id: 't3_text', url: 'https://www.reddit.com/r/Animewallpaper/comments/x/', gallery: [], getEnrichedThumbnail: async () => undefined };
+  const getNew = listing(text, ...Array.from({ length: 52 }, (_, n) => scanPost(n)));
+  const fetch = scanFetch([3, 7]); // 2 of 50 are WebP: 48 of 50 = 96% > 95%
+  const res = await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(await res.json()).toEqual({ showToast: 'S6: 48 of 50 posts have a 320–1080 px JPEG or PNG (pass true)' });
+  expect(getNew).toHaveBeenCalledExactlyOnceWith({ subredditName: 'Animewallpaper', limit: 100 });
+  expect(fetch).toHaveBeenCalledTimes(100); // posts 50 and 51 are not fetched; the text post has no image
+  expect(fetch).toHaveBeenCalledWith('https://preview.redd.it/t0.jpg?s=x', { headers: { Accept: 'image/jpeg' }, redirect: 'error', signal: expect.any(AbortSignal) });
+  expect(fetch).toHaveBeenCalledWith('https://preview.redd.it/g0.png?auto=webp&s=y', { headers: { Accept: 'image/jpeg' }, redirect: 'error', signal: expect.any(AbortSignal) });
+  const scans = lines().filter((line) => line.s6 === 'scan');
+  expect(scans.map((line) => line.id)).toEqual(Array.from({ length: 50 }, (_, n) => `t3_s${n}`));
+  expect(scans[0]).toEqual({
+    s6: 'scan', at: expect.any(Number), id: 't3_s0', ageMin: '[undefined]', // the fake post has no createdAt
+    enriched: { url: 'https://preview.redd.it/t0.jpg?s=x', width: 320, height: 180, ok: { status: 200, contentType: 'image/jpeg', bytes: expect.any(Number), ms: expect.any(Number), format: 'jpeg', decoded: '320x180' } },
+    gallery: { url: 'https://preview.redd.it/g0.png?auto=webp&s=y', width: 3840, height: 2160, status: 1, ok: { status: 200, contentType: 'image/png', contentLength: '9000000', ms: expect.any(Number), format: 'png' } },
+    usable: true,
+  });
+  expect(scans[3]).toMatchObject({ enriched: { ok: { contentType: 'image/webp', format: 'webp' } }, usable: false });
+  expect(lines().at(-1)).toEqual({ s6: 'scan-summary', at: expect.any(Number), subreddit: 'Animewallpaper', listed: 53, posts: 50, scanned: 50, usable: 48, share: 0.96, pass: true, ms: expect.any(Number), rssMb: expect.any(Number) });
+});
+
+test('menu "S6: scan 50 posts": usable needs a decoded width of 320 to 1080 px; pass needs 50 posts and > 95%', async () => {
+  const lines = capture();
+  const sized = (n: number, width: number) => scanPost(n, async () => ({ image: { url: `https://preview.redd.it/t${n}.jpg`, width, height: 100 }, isObfuscatedDefault: false }));
+  listing(sized(1, 319), sized(2, 320), sized(3, 1080), sized(4, 1081));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    const width = [0, 319, 320, 1080, 1081][Number(/\/t(\d)\./.exec(url)?.[1])];
+    return new Response(width ? jpegOf(width, 100) : PNG_HEAD, { status: 200 }); // the decoded width counts, not the width of the API
+  });
+  await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(lines().filter((line) => line.s6 === 'scan').map((line) => [line.enriched.ok.decoded, line.usable])).toEqual([['319x100', false], ['320x100', true], ['1080x100', true], ['1081x100', false]]);
+  expect(lines().at(-1)).toMatchObject({ posts: 4, usable: 2, share: 0.5, pass: false });
+});
+
+test('menu "S6: scan 50 posts": the gallery fetch reads only the head and cancels the rest of the body', async () => {
+  capture();
+  const { state, body } = bigBody();
+  listing(scanPost(0));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input).includes('/g') ? new Response(body, { status: 200 }) : new Response(jpegOf(320, 180), { status: 200 })));
+  await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(state.cancelled).toBe(true);
+  expect(state.pulls).toBeLessThanOrEqual(2);
+});
+
+test('menu "S6: scan 50 posts" logs each failure on its post and goes on: thumbnail error, no thumbnail, other host, fetch error, no gallery, bytes that do not decode', async () => {
+  const lines = capture();
+  listing(
+    scanPost(1, async () => { throw new Error('no thumbnail api'); }),
+    scanPost(2, async () => undefined),
+    scanPost(3, async () => ({ image: { url: 'https://b.thumbs.redditmedia.com/t3.jpg', width: 140, height: 78 }, isObfuscatedDefault: false })),
+    scanPost(4),
+    { ...scanPost(5), gallery: [] },
+    scanPost(6),
+  );
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.includes('/t4.')) throw new Error('domain not allowed');
+    if (url.includes('/t6.')) return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]), { status: 200 }); // a JPEG head, then nothing
+    return new Response(url.includes('/g') ? PNG_HEAD : jpegOf(320, 180), { status: 200 });
+  });
+  expect((await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' })).status).toBe(200);
+  const scans = lines().filter((line) => line.s6 === 'scan');
+  expect(scans.map((line) => [line.id, line.enriched.error ?? line.enriched.skipped ?? line.enriched.ok.error ?? line.enriched.ok.decoded, line.gallery.skipped ?? line.gallery.ok?.format, line.usable])).toEqual([
+    ['t3_s1', 'Error: no thumbnail api', 'png', false],
+    ['t3_s2', 'no enriched thumbnail', 'png', false],
+    ['t3_s3', 'not on i.redd.it or preview.redd.it', 'png', false],
+    ['t3_s4', 'Error: domain not allowed', 'png', false],
+    ['t3_s5', '320x180', 'no gallery entry', true],
+    ['t3_s6', expect.stringMatching(/^decode: /), 'png', false],
+  ]);
+});
+
+test('menu "S6: scan 50 posts" logs a listing error in the summary and answers 200', async () => {
+  const lines = capture();
+  vi.spyOn(reddit, 'getNewPosts').mockImplementation(() => { throw new Error('forbidden'); });
+  const res = await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(await res.json()).toEqual({ showToast: 'S6: the listing failed: Error: forbidden' });
+  expect(lines()).toEqual([{ s6: 'scan-summary', at: expect.any(Number), subreddit: 'Animewallpaper', error: 'Error: forbidden' }]);
+});
+
+test('menu "S6: scan 50 posts": pass is false for 47 of 50 usable, and for 49 of 49 (fewer than 50 posts)', async () => {
+  const lines = capture();
+  listing(...Array.from({ length: 50 }, (_, n) => scanPost(n)));
+  scanFetch([1, 2, 3]);
+  await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(lines().at(-1)).toMatchObject({ posts: 50, usable: 47, pass: false });
+  listing(...Array.from({ length: 49 }, (_, n) => scanPost(n)));
+  scanFetch(); // all JPEG
+  await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(lines().at(-1)).toMatchObject({ posts: 49, usable: 49, pass: false });
+});
+
+test('menu "S6: scan 50 posts" works on at most 10 posts at a time, and starts no new group of 10 after 15 s', async () => {
+  const lines = capture();
+  let now = 1_000_000;
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  let inFlight = 0;
+  let most = 0;
+  const slow = (n: number) => scanPost(n, async () => {
+    most = Math.max(most, ++inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    inFlight--;
+    now += 1_000; // 10 posts = 10 s per group
+    return { image: { url: `https://preview.redd.it/t${n}.jpg`, width: 320, height: 180 }, isObfuscatedDefault: false };
+  });
+  listing(...Array.from({ length: 50 }, (_, n) => slow(n)));
+  scanFetch();
+  await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(most).toBe(10);
+  expect(lines().filter((line) => line.s6 === 'scan')).toHaveLength(20); // groups at 0 s and 10 s; at 20 s it stops
+  expect(lines().at(-1)).toMatchObject({ posts: 50, scanned: 20, usable: 20, stopped: true, pass: false, ms: 20_000, rssMb: expect.any(Number) });
+});
+
+test('menu "S6: scan 50 posts": a gallery URL on another host is not fetched; a PNG thumbnail is decoded; one over 16 MP is not', async () => {
+  const lines = capture();
+  const png = (width: number, height: number) => new Uint8Array(encodePng({ width, height, data: new Uint8Array(width * height * 3), channels: 3 }));
+  const big = Buffer.from(png(10, 10)); // an IHDR that says 5000x4000 (20 MP): only the header is read
+  big.writeUInt32BE(5000, 16);
+  big.writeUInt32BE(4000, 20);
+  listing({ ...scanPost(1), gallery: [{ url: 'https://external-preview.redd.it/x.png?s=1', width: 1, height: 1, status: 1 }] }, scanPost(2));
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    return new Response(url.includes('/g') ? PNG_HEAD : url.includes('/t1.') ? png(640, 360) : big, { status: 200 });
+  });
+  await menu(endpointOf(SCAN), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(fetch.mock.calls.map(([url]) => String(url))).not.toContain('https://external-preview.redd.it/x.png?s=1');
+  const [first, second] = lines().filter((line) => line.s6 === 'scan');
+  expect(first).toMatchObject({ enriched: { ok: { format: 'png', decoded: '640x360' } }, gallery: { error: 'Error: host not allowed' }, usable: true });
+  expect(second).toMatchObject({ enriched: { ok: { format: 'png', header: '5000x4000', skipped: 'over 16 MP: not decoded' } }, usable: false });
+});
+
 test('menu "S2: dump post" logs the post of the menu target and shows a toast', async ({ mocks }) => {
   const lines = capture();
   addPost(mocks);
@@ -385,12 +544,13 @@ test('extract.mjs reads what the app writes: a post trigger, the listings, the p
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Uint8Array(JPEG_HEAD), { status: 200, headers: { 'content-type': 'image/jpeg' } }));
   mocks.settings.put('fetchProbe', true);
   addPost(mocks, { title: 'S2-99 contract', gallery: [{ url: PNG, width: 1920, height: 1080, status: 1 }, { url: SMALL, width: 320, height: 180, status: 1 }] });
-  vi.spyOn(reddit, 'getNewPosts').mockReturnValue({ all: async () => [{ id: 't3_p1', removed: false, spam: false }] } as never);
+  vi.spyOn(reddit, 'getNewPosts').mockReturnValue({ all: async () => [{ id: 't3_p1', removed: false, spam: false, url: 'https://www.reddit.com/r/x/', gallery: [] }] } as never);
   vi.spyOn(reddit, 'getModQueue').mockReturnValue({ all: async () => [] } as never);
   const body = { type: 'PostSubmit', post: { id: 't3_p1', title: 'S2-99 contract', createdAt: 1_780_000_000_000 }, author: { id: 't2_alice', name: 'alice' } };
   await trigger('onPostSubmit', body, { 'devvit-app': 'x' });
   await menu(endpointOf('S2: dump listings'), { location: 'subreddit', targetId: 't5_testsub' });
   await menu(endpointOf('S3: probe platform'), { location: 'subreddit', targetId: 't5_testsub' });
+  await menu(endpointOf('S6: scan 50 posts'), { location: 'subreddit', targetId: 't5_testsub' }); // the listing has no image post
 
   const log = join(work, 'app.jsonl');
   writeFileSync(log, lines().map((line) => JSON.stringify({ severity: 1, message: JSON.stringify(line) })).join('\n'));
@@ -403,6 +563,8 @@ test('extract.mjs reads what the app writes: a post trigger, the listings, the p
   expect(text).toContain('dump 1 new: S2-99 contract (removed=false spam=false category=[undefined])');
   expect(text).toContain('- headers on triggers: devvit-app; user headers: none');
   expect(text).toMatch(/- probe redisNx: \[\{"ok":/);
+  expect(text).toMatch(/- S6 scan of r\/\w+: 0 of 0 image posts usable \(share 0, pass false; 1 posts listed, 0 scanned\)/); // the script gives the subreddit an alias
+  expect(text).not.toContain('- fetch probe undefined');
   expect(text).toContain('- fetch probe S2-99 contract: gallery 320x180 {"status":200,"contentType":"image/jpeg","contentLength":null,"bytes":16,"first16":"ffd8ffe000104a464946000101000001"}');
 });
 

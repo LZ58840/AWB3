@@ -11,9 +11,9 @@ This app is the same Reddit app as the main app: `animewallpaperbotv3`. Reddit a
 The following domains are requested for this app:
 
 - `i.redd.it` - The AWB3 moderation app reads the image of a new post in the subreddit where it is installed. It computes a perceptual hash of the image for its repost check. This build tests that fetch.
-- `preview.redd.it` - Same use. The app fetches the smallest preview image that Reddit gives for the same post. It reads only the images of posts in the installed subreddit. It sends no user data.
+- `preview.redd.it` - Same use. The app fetches the smallest preview image that Reddit gives for the same post. It reads only the images of posts in the installed subreddit. One exception: the S6 scan (step 9b) of this test build, installed in r/LZ58840, reads the images of 50 public posts of r/Animewallpaper, where the AWB3 app is also installed. It sends no user data.
 
-In this build, the fetch is off. A moderator turns it on with the setting "S6: fetch probe". When it is on, the app fetches one image for each post that it logs. The moderator menu item "S4: decode this post" also fetches the image of one post, to measure the decode time.
+In this build, the fetch probe is off. A moderator turns it on with the setting "S6: fetch probe". When it is on, the app fetches one image for each post that it logs. The moderator menu item "S4: decode this post" also fetches the image of one post, to measure the decode time. The menu item "S6: scan 50 posts" (step 9b) fetches the enriched thumbnail and the first bytes of the first gallery image of 50 public posts of r/Animewallpaper, to find the image size that Reddit gives.
 
 ## What you need
 
@@ -193,6 +193,16 @@ The app can fetch only after Reddit approves the two domains. The request is sen
 3. Make three new image posts as u/LZ58842, or click "S2: dump post" on old posts. Save the log again (step 8). The `s6` lines show the answer of the fetch: status, type, size and the first 16 bytes.
 
 You can also turn the fetch probe on before the approval. The log then shows the error text of the refused fetch. That text is also a result.
+
+## Step 9b. The S6 scan (one click)
+
+The menu item "S6: scan 50 posts" reads the 100 newest posts of r/Animewallpaper and keeps the first 50 image posts. For each post, the app fetches the enriched thumbnail (the whole image, then it decodes it to get its true size) and the first gallery image (only the first bytes, to get its type). It writes one `s6` line per post and one summary line. The setting "S6: fetch probe" has no effect on the scan. The scan changes nothing in either subreddit.
+
+1. Check that both domains, `i.redd.it` and `preview.redd.it`, show as approved on https://developers.reddit.com/apps/animewallpaperbotv3/developer-settings. Without them each fetch fails, and the toast shows 0 posts usable.
+2. In `spikes/s2s3`, run `npx devvit playtest r/LZ58840`. Wait until the build is installed. Keep a second terminal open with the log command of step 7b (`--log-runtime --verbose`).
+3. As the moderator of r/LZ58840, open the three-dot menu of the subreddit page. Click "S6: scan 50 posts". The scan must end in less than 30 seconds. The app starts no new group of 10 posts after 15 seconds; the toast then says `stopped after N posts`.
+4. Copy the toast text. Example: `S6: 49 of 50 posts have a 320–1080 px JPEG or PNG (pass true)`. If the toast says "Something went wrong", the request ended early (time or memory): copy the lines of the second terminal.
+5. Save the log (step 8) and send the toast text to the agent. The agent records the result in plan section 2 (S6).
 
 ## Step 10. The canary chain (S8)
 

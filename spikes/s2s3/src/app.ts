@@ -1,4 +1,4 @@
-// Spikes S2, S3 and S4 of the AWB3 plan (section 2), S5 and the local part of S6, and S8. This app only writes JSON lines to its log (read
+// Spikes S2, S3 and S4 of the AWB3 plan (section 2), S5, S6 (the fetch probe and the scan of 50 posts), and S8. This app only writes JSON lines to its log (read
 // them with `devvit logs`, see ../README.md). Each line has the key s2, s3, s4, s6 or evt (S8). The script extract.mjs reads the s2 to s6 lines.
 // Only the menu items "S3: app comments and removes this post" and "S8: canary post" change the subreddit.
 import { context, media, reddit, redis, settings, type Post } from '@devvit/web/server';
@@ -15,7 +15,8 @@ const attempt = async <T>(fn: () => Promise<T> | T): Promise<{ ok: T } | { error
   try {
     return { ok: await fn() };
   } catch (error) {
-    return { error: String(error) };
+    const cause = (error as Error)?.cause; // fetch failed: the reason (a redirect, DNS) is only in the cause
+    return { error: cause ? `${error}; cause ${cause}` : String(error) };
   }
 };
 // An allow-list: a header that is not named here is not logged. The names come from the Header enum of @devvit/shared-types, without
@@ -266,6 +267,110 @@ menu('/internal/menu/s8-canary', async () => {
       : { skipped: 'the upload failed' };
   log({ evt: 's8', at: Date.now(), title, upload, submit });
   return `S8: logged ${title}`;
+});
+
+// S6 scan (plan section 10, week 6): the renditions of the last 50 image posts of r/Animewallpaper. One line per post, then a summary.
+// Pass rule of S6: the enriched thumbnail is a JPEG or PNG of 320 to 1080 px (decoded width) for > 95% of 50 posts.
+const SCAN_SUBREDDIT = 'Animewallpaper';
+const SCAN_POSTS = 50;
+const formatOf = (head: Buffer) => {
+  const hex = head.toString('hex', 0, 4);
+  if (hex === '89504e47') return 'png';
+  if (hex.startsWith('ffd8')) return 'jpeg';
+  if (hex === '52494646' && head.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return hex.startsWith('47494638') ? 'gif' : hex;
+};
+const fetchImage = async (url: string) => {
+  if (!FETCH_HOST.test(url)) throw new Error('host not allowed');
+  return fetch(url, { headers: { Accept: 'image/jpeg' }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+};
+const SCAN_MAX_BODY = 4 * 1024 * 1024; // up to 20 fetches run at once; a 1080 px thumbnail is far smaller
+const MAX_DECODE_MP = 16; // as 3.1 (plan 5.4); S4: an 8K decode ended the request on Devvit
+
+/** The whole body (≤ 4 MiB): type, bytes and the decoded size. */
+async function scanRendition(url: string) {
+  const start = performance.now();
+  const res = await fetchImage(url);
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of res.body ?? []) {
+    bytes += chunk.byteLength;
+    if (bytes > SCAN_MAX_BODY) throw new Error('the body is over 4 MiB');
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  const format = formatOf(body);
+  const answer = { status: res.status, contentType: res.headers.get('content-type'), bytes, ms: Math.round(performance.now() - start), format };
+  if (format !== 'png' && format !== 'jpeg') return answer;
+  if (format === 'png' && body.length >= 24 && body.readUInt32BE(16) * body.readUInt32BE(20) > MAX_DECODE_MP * 1e6) { // the IHDR size; fast-png has no limit
+    return { ...answer, header: `${body.readUInt32BE(16)}x${body.readUInt32BE(20)}`, skipped: `over ${MAX_DECODE_MP} MP: not decoded` };
+  }
+  try {
+    const image = format === 'png' ? decodePng(body) : decodeJpeg(body, { useTArray: true, maxResolutionInMP: MAX_DECODE_MP, maxMemoryUsageInMB: 512 });
+    return { ...answer, decoded: `${image.width}x${image.height}` };
+  } catch (error) {
+    return { ...answer, error: `decode: ${error}` };
+  }
+}
+
+/** Only the head of the body (the type), then the rest is cancelled: a gallery URL can be the 8K original. */
+async function scanHead(url: string) {
+  const start = performance.now();
+  const res = await fetchImage(url);
+  const reader = res.body?.getReader();
+  const first = reader ? await reader.read() : undefined;
+  await reader?.cancel();
+  const head = Buffer.from((first?.value ?? new Uint8Array()).subarray(0, 16));
+  // ms: if it grows with content-length, Devvit's fetch buffers the whole body (then the cancel saves nothing)
+  return { status: res.status, contentType: res.headers.get('content-type'), contentLength: res.headers.get('content-length'), ms: Math.round(performance.now() - start), format: formatOf(head) };
+}
+
+async function scanEnriched(post: Post) {
+  const thumbnail = await attempt(() => post.getEnrichedThumbnail());
+  const image = 'ok' in thumbnail ? thumbnail.ok?.image : undefined;
+  return 'error' in thumbnail ? thumbnail
+    : !image ? { skipped: 'no enriched thumbnail' }
+    : !FETCH_HOST.test(image.url) ? { ...image, skipped: 'not on i.redd.it or preview.redd.it' }
+    : { ...image, ...(await attempt(() => scanRendition(image.url))) };
+}
+
+async function scanPost(post: Post) {
+  const entry = post.gallery[0];
+  const [enriched, gallery] = await Promise.all([
+    scanEnriched(post),
+    entry ? attempt(() => scanHead(entry.url)).then((result) => ({ url: entry.url, width: entry.width, height: entry.height, status: entry.status, ...result })) : { skipped: 'no gallery entry' },
+  ]);
+  const ageMin = post.createdAt instanceof Date ? Math.round((Date.now() - post.createdAt.getTime()) / 60_000) : undefined; // a new post can have no images yet
+  const width = Number('ok' in enriched && 'decoded' in enriched.ok ? enriched.ok.decoded.split('x')[0] : 0);
+  const usable = width >= 320 && width <= 1080;
+  log({ s6: 'scan', at: Date.now(), id: post.id, ageMin, enriched, gallery, usable });
+  return usable;
+}
+
+menu('/internal/menu/s6-scan', async () => {
+  const started = Date.now();
+  const listed = await attempt(() => reddit.getNewPosts({ subredditName: SCAN_SUBREDDIT, limit: 100 }).all());
+  if ('error' in listed) {
+    log({ s6: 'scan-summary', at: Date.now(), subreddit: SCAN_SUBREDDIT, error: listed.error });
+    return `S6: the listing failed: ${listed.error}`;
+  }
+  const posts = listed.ok.filter((post) => normalize(post.url) || post.gallery.length).slice(0, SCAN_POSTS);
+  const results: boolean[] = [];
+  let stopped = false;
+  for (let i = 0; i < posts.length; i += 10) { // 10 at a time; no new group after 15 s (a group can take 10 s more), because Devvit ends the request at 30 s
+    if (Date.now() - started > 15_000) {
+      stopped = true;
+      break;
+    }
+    results.push(...(await Promise.all(posts.slice(i, i + 10).map(scanPost))));
+  }
+  const usable = results.filter(Boolean).length;
+  const pass = !stopped && posts.length >= SCAN_POSTS && usable > 0.95 * posts.length;
+  log({
+    s6: 'scan-summary', at: Date.now(), subreddit: SCAN_SUBREDDIT, listed: listed.ok.length, posts: posts.length, scanned: results.length, usable, share: posts.length ? usable / posts.length : 0,
+    ...(stopped ? { stopped } : {}), pass, ms: Date.now() - started, rssMb: rssMb(),
+  });
+  return `S6: ${usable} of ${posts.length} posts have a 320–1080 px JPEG or PNG (pass ${pass}${stopped ? `; stopped after ${results.length} posts` : ''})`;
 });
 
 app.onError((error, c) => {

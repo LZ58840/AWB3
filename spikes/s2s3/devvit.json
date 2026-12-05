@@ -78,6 +78,13 @@
         "forUserType": "moderator",
         "location": "subreddit",
         "endpoint": "/internal/menu/s8-canary"
+      },
+      {
+        "label": "S6: scan 50 posts",
+        "description": "Fetch the enriched thumbnail and the first gallery image of the last 50 image posts of r/Animewallpaper; write the type and the size of each to the app log",
+        "forUserType": "moderator",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/s6-scan"
       }
     ]
   },

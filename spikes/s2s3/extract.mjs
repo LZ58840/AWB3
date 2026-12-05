@@ -154,7 +154,8 @@ const USER_HEADER = /^devvit-user(-name|-snoovatar-url)?$/; // the three that se
 console.log(`- headers on triggers: ${sent.join(', ') || 'none'}; user headers: ${sent.filter((name) => USER_HEADER.test(name)).join(', ') || 'none'}`);
 const probes = data.filter((r) => r.s3 === 'probe');
 for (const [i, r] of probes.entries()) for (const key of ['redisNx', 'settings', 'appUser']) console.log(`- probe${probes.length > 1 ? ` ${i + 1}` : ''} ${key}: ${json(r[key])}`);
-for (const r of data.filter((r) => r.s6)) console.log(`- fetch probe ${label(r.id)}: ${r.from ? `${r.from} ${r.width}x${r.height} ` : ''}${json(r.ok ?? (r.error ? { error: r.error } : { skipped: r.skipped }))}`);
+for (const r of data.filter((r) => r.s6 === 'scan-summary')) console.log(`- S6 scan of r/${r.subreddit}: ${r.error ? `error ${r.error}` : `${r.usable} of ${r.posts} image posts usable (share ${r.share}, pass ${r.pass}; ${r.listed} posts listed, ${r.scanned ?? r.posts} scanned${r.stopped ? ', stopped at the time limit' : ''})`}`);
+for (const r of data.filter((r) => r.s6 === 'fetch')) console.log(`- fetch probe ${label(r.id)}: ${r.from ? `${r.from} ${r.width}x${r.height} ` : ''}${json(r.ok ?? (r.error ? { error: r.error } : { skipped: r.skipped }))}`);
 
 // S4 lines hold only times, sizes and errors: print them as they are.
 const limits = data.filter((r) => r.s4);
