@@ -65,7 +65,7 @@ vitest(
 vitest(
     "test_rest",
     # The flow tests compare their comments with the legacy texts of test/core, and the repost flows read the images through test/image/helpers.ts.
-    tests = [glob("test/**", exclude = ["test/core/**", "test/image/**", "test/spike/**", "test/spikes/**", "test/calibration/**", PRIVATE]), glob("tools/red-first.*"), glob("tools/calibrate.*"), glob("tools/legacy_settings.*"), file("test/core/appendix.ts"), file("test/core/legacyText.ts"), file("test/image/helpers.ts")],
+    tests = [glob("test/**", exclude = ["test/core/**", "test/image/**", "test/spike/**", "test/spikes/**", "test/calibration/**", PRIVATE]), glob("tools/red-first.*"), glob("tools/calibrate.*"), file("tools/organize_pairs.ts"), file("tools/rgb.ts"), glob("tools/legacy_settings.*"), file("test/core/appendix.ts"), file("test/core/legacyText.ts"), file("test/image/helpers.ts")],
     srcs = [glob("src/**"), glob("devvit.json")],
     flags = "--passWithNoTests",
 )

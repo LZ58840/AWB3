@@ -11,9 +11,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encode as encodePng } from 'fast-png';
-import { encode as encodeJpeg } from 'jpeg-js';
 import { decodeRgb, type Rgb } from '../src/core/image/decode';
-import { resize } from '../src/core/image/features';
+import { area, clamp, crop, jpeg } from './rgb';
 
 // Licenses as the Commons file pages state them (checked 2026-11-07): Cc-zero is CC0; PD-algorithm is "public domain: made by a
 // computer algorithm, no human author".
@@ -43,24 +42,6 @@ if (!srcDir) throw new Error('usage: npx tsx tools/make_similarity_fixtures.ts <
 // ---- image operations (RGB, 3 bytes per pixel) ----
 
 const load = (id: SourceId): Rgb => decodeRgb(new Uint8Array(readFileSync(join(srcDir, SOURCES[id].file))));
-
-function crop(img: Rgb, x: number, y: number, w: number, h: number): Rgb {
-  const data = new Uint8Array(w * h * 3);
-  for (let r = 0; r < h; r++) data.set(img.data.subarray(((y + r) * img.width + x) * 3, ((y + r) * img.width + x + w) * 3), r * w * 3);
-  return { width: w, height: h, data };
-}
-
-/** Area average: shrinks, and repeats pixels when it enlarges. */
-function area(img: Rgb, w: number, h: number): Rgb {
-  const data = new Uint8Array(w * h * 3);
-  for (let c = 0; c < 3; c++) {
-    const plane = new Uint8Array(img.width * img.height);
-    for (let i = 0; i < plane.length; i++) plane[i] = img.data[i * 3 + c]!;
-    const small = resize({ width: img.width, height: img.height, data: plane }, w, h).data;
-    for (let i = 0; i < small.length; i++) data[i * 3 + c] = Math.round(small[i]!);
-  }
-  return { width: w, height: h, data };
-}
 
 /** Smooth enlargement (a stand-in for an AI or Lanczos upscaler). */
 function bilinear(img: Rgb, w: number, h: number): Rgb {
@@ -109,8 +90,6 @@ function letterbox(img: Rgb, w: number, h: number): Rgb {
   for (let r = 0; r < img.height; r++) data.set(img.data.subarray(r * img.width * 3, (r + 1) * img.width * 3), ((y + r) * w + x) * 3);
   return { width: w, height: h, data };
 }
-
-const clamp = (v: number) => Math.min(255, Math.max(0, Math.round(v)));
 
 /** Brightness factor, then contrast factor around the mean gray (as Pillow ImageEnhance). */
 function brightnessContrast(img: Rgb, brightness: number, contrast: number): Rgb {
@@ -228,13 +207,6 @@ function coveredBlock(e: Ellipse): number {
 }
 
 // ---- output ----
-
-const rgba = (img: Rgb) => {
-  const out = new Uint8Array(img.width * img.height * 4).fill(255);
-  for (let i = 0; i < img.width * img.height; i++) out.set(img.data.subarray(i * 3, i * 3 + 3), i * 4);
-  return out;
-};
-const jpeg = (img: Rgb, quality: number): Uint8Array => encodeJpeg({ data: rgba(img), width: img.width, height: img.height }, quality).data;
 
 const written: Record<string, { bytes: number; from: SourceId[] }> = {};
 function save(name: string, bytes: Uint8Array, from: SourceId[]) {

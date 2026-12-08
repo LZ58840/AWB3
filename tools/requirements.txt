@@ -1,6 +1,6 @@
 # Exact versions, tested on Python 3.14.8. PRAW 8 needs Python 3.10 or newer.
 # Install: python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt
-# legacy_watch.py and fetch_pairs.py need praw (it brings requests); capture_fixtures.py needs praw and PyYAML.
+# legacy_watch.py, fetch_pairs.py, fetch_reposts.py and make_token.py need praw (it brings requests); capture_fixtures.py needs praw and PyYAML.
 # pytest is only for tools/tests. No MySQL client library: the tools run the mysql client inside the legacy container.
 certifi==2026.11.20
 charset-normalizer==3.5.3

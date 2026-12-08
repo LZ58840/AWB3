@@ -106,8 +106,18 @@ describe('readPairs: the label files of capture_fixtures.py and the manifest', (
     expect(() => readPairs(folder({ 'calibration-pairs.jsonl': `${ok}\n{not json` }))).toThrow('calibration-pairs.jsonl line 2: not valid JSON');
     const unknown = manifest({ kind: 'sky', subreddit: 'x', query: 'a.jpg', candidate: 'b.jpg' });
     expect(() => readPairs(folder({ 'calibration-pairs.jsonl': `${ok}\n${unknown}` }))).toThrow(
-      'calibration-pairs.jsonl line 2: "kind" must be one of kept, reversed, od8, random, phone',
+      'calibration-pairs.jsonl line 2: "kind" must be one of kept, reversed, od8, random, phone, simulated',
     );
+  });
+
+  it('uses a pair once when the manifest has it too, with the label of the manifest', () => {
+    const dir = folder({
+      'legacy-repost-labels-x.json': [label('X', 'a.jpg', 'b.jpg', 'kept'), label('X', 'c.jpg', 'd.jpg', 'kept')],
+      'calibration-pairs.jsonl': manifest({ kind: 'reversed', subreddit: 'X', query: 'b.jpg', candidate: 'a.jpg' }),
+    });
+    const { pairs, skipped } = readPairs(dir);
+    expect(pairs.map((p) => [p.kind, p.query])).toEqual([['kept', 'c.jpg'], ['reversed', 'b.jpg']]);
+    expect(skipped).toEqual({ 'also in the manifest': 1 });
   });
 
   it('drops a pair that has the same image on both sides', () => {
@@ -170,7 +180,7 @@ describe('summarize: precision, recall and the other rates, computed by hand', (
 
   it('at the default settings', () => {
     const m = summarize(sample, defaults);
-    expect(m.n).toEqual({ kept: 10, reversed: 4, od8: 5, random: 10, phone: 4 });
+    expect(m.n).toEqual({ kept: 10, reversed: 4, od8: 5, random: 10, phone: 4, simulated: 0 });
     // (a) removals: p1-p5 (5). Flags (report or removal): p1-p7 (7); p8 is outside the gate, p9 is below reportAt, p10 was not found.
     // Negatives removed: r1 (1). Negatives flagged: r1, r2, d1 (3).
     expect(m.precisionRemove).toEqual({ k: 5, n: 6, value: 5 / 6 });
@@ -222,6 +232,13 @@ describe('summarize: precision, recall and the other rates, computed by hand', (
     expect(m.refetchLoss.k).toBe(refetchLoss);
   });
 
+  it('a simulated pair has its own recall and changes no other number', () => {
+    const { n, simulatedRecall, ...rest } = summarize([...sample, outcome('simulated', REMOVE), outcome('simulated')], defaults);
+    expect(n.simulated).toBe(2);
+    expect(simulatedRecall).toEqual({ k: 1, n: 2, value: 0.5 });
+    expect(summarize(sample, defaults)).toMatchObject(rest);
+  });
+
   it('a gate distance equal to the gate setting passes; one bit more does not', () => {
     const m = summarize([outcome('kept', { ...REMOVE, distance: 22 }), outcome('kept', { ...REMOVE, distance: 23 })], defaults);
     expect(m.recall).toEqual({ k: 1, n: 2, value: 0.5 });
@@ -245,7 +262,7 @@ describe('summarize: precision, recall and the other rates, computed by hand', (
 
   it('gives no value for a rate without data, and counts nothing for an empty list', () => {
     const m = summarize([], defaults);
-    expect(m.n).toEqual({ kept: 0, reversed: 0, od8: 0, random: 0, phone: 0 });
+    expect(m.n).toEqual({ kept: 0, reversed: 0, od8: 0, random: 0, phone: 0, simulated: 0 });
     expect(m.precisionRemove).toEqual({ k: 0, n: 0, value: null });
     expect(m.recall).toEqual({ k: 0, n: 0, value: null });
     expect(m.sameBackground.value).toBeNull();
@@ -380,9 +397,9 @@ describe('calibrate on public fixtures', () => {
   it('counts the sets: a legacy pair that the OD8 list names counts once, an unknown outcome counts not at all', () => {
     const report = sample();
     // (a) 3 + 2 kept; (b) 1 reversed (T5) + 2 OD8; (c) 2 random; (e) 1 phone. Skipped: 1 unknown, 1 reversed that is in the OD8 list.
-    expect(report.total.n).toEqual({ kept: 5, reversed: 1, od8: 2, random: 2, phone: 1 });
-    expect(report.subreddits[AW.toLowerCase()]?.n).toEqual({ kept: 3, reversed: 0, od8: 1, random: 1, phone: 0 });
-    expect(report.subreddits[AP.toLowerCase()]?.n).toEqual({ kept: 2, reversed: 1, od8: 1, random: 1, phone: 1 });
+    expect(report.total.n).toEqual({ kept: 5, reversed: 1, od8: 2, random: 2, phone: 1, simulated: 0 });
+    expect(report.subreddits[AW.toLowerCase()]?.n).toEqual({ kept: 3, reversed: 0, od8: 1, random: 1, phone: 0, simulated: 0 });
+    expect(report.subreddits[AP.toLowerCase()]?.n).toEqual({ kept: 2, reversed: 1, od8: 1, random: 1, phone: 1, simulated: 0 });
     expect(report.skipped).toEqual({ 'outcome unknown': 1, 'in the OD8 list': 1 });
     expect(report.problems).toEqual([]);
   });
