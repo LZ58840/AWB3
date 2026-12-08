@@ -204,6 +204,15 @@ The menu item "S6: scan 50 posts" reads the 100 newest posts of r/Animewallpaper
 4. Copy the toast text. Example: `S6: 49 of 50 posts have a 320–1080 px JPEG or PNG (pass true)`. If the toast says "Something went wrong", the request ended early (time or memory): copy the lines of the second terminal.
 5. Save the log (step 8) and send the toast text to the agent. The agent records the result in plan section 2 (S6).
 
+## Step 9c. Dump listed posts (one click)
+
+The menu item "S2: dump listed posts" reads the posts in the setting "S2: posts to dump" and writes the data that Devvit gives for each post to the app log. The posts can be in r/Animewallpaper. It changes nothing. It fetches images only if "S6: fetch probe" is on, so keep that setting off.
+
+1. In `spikes/s2s3`, run `npx devvit playtest r/LZ58840`. Wait until the build is installed.
+2. Open the install settings page (step 7). Put the post IDs in "S2: posts to dump", turn "S6: fetch probe" off, and save.
+3. As the moderator of r/LZ58840, open the three-dot menu of the subreddit page. Click "S2: dump listed posts". The toast says how many posts were read.
+4. Tell the agent. The log keeps the lines for 7 days.
+
 ## Step 10. The canary chain (S8)
 
 The question: can CI run the canary of plan section 7.7? S8 passes when all 4 checks hold:

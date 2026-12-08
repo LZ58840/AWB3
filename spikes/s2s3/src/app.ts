@@ -118,6 +118,13 @@ menu('/internal/menu/dump-post', async ({ targetId }) => {
   return `S2: logged ${targetId}`;
 });
 
+// 2026-12-08: posts of another subreddit (the menu of a post works only where this build is installed). The ids come from a setting, so that no real id is in the code.
+menu('/internal/menu/dump-listed', async () => {
+  const ids = (await settings.get<string>('dumpIds'))?.match(/t3_\w+/g) ?? [];
+  for (const id of ids) await dumpPost(id as T3, 'listed');
+  return `S2: ${ids.length} posts read; see the log`;
+});
+
 // S2 (h): does the app see filtered and removed posts in /new and in the mod queue?
 menu('/internal/menu/dump-listings', async () => {
   const subreddit = context.subredditName;

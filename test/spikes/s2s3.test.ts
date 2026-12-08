@@ -12,7 +12,7 @@ import { RunAs } from '@devvit/protos/types/devvit/plugin/redditapi/common/commo
 import { Header } from '@devvit/shared-types/Header.js';
 import { parseAppConfigJson } from '@devvit/shared-types/schemas/config-file.v1.js';
 import { createDevvitTest, type DevvitFixtures } from '@devvit/test/server/vitest';
-import { context, reddit } from '@devvit/web/server';
+import { context, reddit, settings } from '@devvit/web/server';
 import { decode as decodePng, encode as encodePng } from 'fast-png';
 import { encode as encodeJpeg } from 'jpeg-js';
 import { afterAll, expect, onTestFinished, vi } from 'vitest';
@@ -54,7 +54,7 @@ test('devvit.json: the app that the owner registered, with Reddit, Redis and the
   expect(config.permissions.media).toBe(true); // S8: media.upload (Devvit docs, "Media Uploads": enable the media permission)
 });
 
-test('devvit.json: six triggers, eight moderator menu items, a fetch switch and a select setting', () => {
+test('devvit.json: six triggers, nine moderator menu items, a fetch switch, a select setting and a list of posts', () => {
   expect(Object.keys(devvit.triggers)).toEqual([
     'onPostSubmit', 'onPostFlairUpdate', 'onPostDelete', 'onCommentCreate', 'onAutomoderatorFilterPost', 'onModAction',
   ]);
@@ -67,8 +67,9 @@ test('devvit.json: six triggers, eight moderator menu items, a fetch switch and 
     ['S4: decode this post', 'post', 'moderator'],
     ['S8: canary post', 'subreddit', 'moderator'],
     ['S6: scan 50 posts', 'subreddit', 'moderator'],
+    ['S2: dump listed posts', 'subreddit', 'moderator'],
   ]);
-  expect(devvit.settings.subreddit).toMatchObject({ fetchProbe: { type: 'boolean', defaultValue: false }, probeSelect: { type: 'select' } });
+  expect(devvit.settings.subreddit).toMatchObject({ fetchProbe: { type: 'boolean', defaultValue: false }, probeSelect: { type: 'select' }, dumpIds: { type: 'string', defaultValue: '' } });
 });
 
 test('the build script writes the server entry of devvit.json; the dev script is the same command in watch mode', () => {
@@ -155,6 +156,18 @@ test('a post id without the t3_ prefix in the body still finds the post', async 
   addPost(mocks);
   await trigger('onPostSubmit', { type: 'PostSubmit', post: { id: 'p1' } });
   expect(lines()[1]).toMatchObject({ s2: 'post', id: 't3_p1', title: 'S2-01 png 1920x1080 single' });
+});
+
+test('menu "S2: dump listed posts" logs each post of the setting, also after one that the API cannot give', async ({ mocks }) => {
+  addPost(mocks, { removed: true, removedBy: 'AnimewallpaperBot', url: 'https://i.redd.it/abc123', gallery: [] });
+  addPost(mocks, { id: 't3_p2' });
+  vi.spyOn(settings, 'get').mockImplementation(async (name) => (name === 'dumpIds' ? ' t3_p1, t3_missing  t3_p2 ' : undefined) as never);
+  const lines = capture();
+  const res = await menu(endpointOf('S2: dump listed posts'), { location: 'subreddit', targetId: 't5_testsub' });
+  expect(await res.json()).toEqual({ showToast: 'S2: 3 posts read; see the log' });
+  expect(lines().map(({ via, id }) => [via, id])).toEqual([['listed', 't3_p1'], ['listed', 't3_missing'], ['listed', 't3_p2']]);
+  expect(lines()[0]).toMatchObject({ removed: true, removedBy: 'AnimewallpaperBot', url: 'https://i.redd.it/abc123', gallery: [] });
+  expect(lines()[1]!.error).toBeTruthy();
 });
 
 test('a crosspost also logs its parent post: the S2 (b) images come from there', async ({ mocks }) => {

@@ -85,6 +85,13 @@
         "forUserType": "moderator",
         "location": "subreddit",
         "endpoint": "/internal/menu/s6-scan"
+      },
+      {
+        "label": "S2: dump listed posts",
+        "description": "Write the data of the posts in the setting \"S2: posts to dump\" to the app log",
+        "forUserType": "moderator",
+        "location": "subreddit",
+        "endpoint": "/internal/menu/dump-listed"
       }
     ]
   },
@@ -95,6 +102,12 @@
         "label": "S6: fetch probe",
         "helpText": "When on, the app fetches the smallest image of each post that it logs, and logs the answer. The fetch works only after Reddit approved the domains.",
         "defaultValue": false
+      },
+      "dumpIds": {
+        "type": "string",
+        "label": "S2: posts to dump",
+        "helpText": "Post IDs with t3_, with a space between them. The menu item S2: dump listed posts reads them.",
+        "defaultValue": ""
       },
       "probeSelect": {
         "type": "select",
