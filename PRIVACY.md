@@ -1,6 +1,6 @@
 # AWB3 Privacy Policy
 
-Last updated: 2026-11-22
+Last updated: 2026-12-08
 
 This policy says what data the AWB3 app handles. AWB3 is a moderation app. It runs on Reddit's Developer Platform (Devvit). The moderators of r/Animewallpaper and r/AnimePhoneWallpapers installed it.
 
@@ -26,7 +26,7 @@ The app reads data about posts through the Reddit API. It uses this data only to
 - The top-level comments of a post, to find a comment from the author.
 - The mod log of the subreddit, to check the actions of the app and of the older bot AnimewallpaperBot.
 
-From version 3.1, the app also downloads images. See "What the app fetches".
+From version 3.0.2, the app downloads the start of some image files. From version 3.1, it also downloads whole images. See "What the app fetches".
 
 The app stores only the data that the next section lists.
 
@@ -71,11 +71,13 @@ The app keeps a thumbnail for 30 days from the creation time of the post. The ap
 
 To fetch means to download a file from a host.
 
-Version 3.0 fetches nothing.
+Versions 3.0.0 and 3.0.1 fetch nothing.
+
+From version 3.0.2, the app fetches from `i.redd.it`, the image host of Reddit. It does this only when Reddit does not give the size of the image of a post. The app requests the first 1 MiB of the image file to find the width and the height. It does not store the file.
 
 From version 3.1, the app fetches images from two hosts only: `i.redd.it` and `preview.redd.it`. Both hosts belong to Reddit.
 
-The app fetches an image only to compute the hashes and the thumbnail for the repost check. The request holds the image address. It holds no user data.
+The app fetches a whole image only to compute the hashes and the thumbnail for the repost check. Each request holds the image address. It holds no user data.
 
 The app does not keep the downloaded image. It stores only the data that the section "Image hashes and thumbnails" lists.
 

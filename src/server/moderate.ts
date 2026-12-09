@@ -5,10 +5,11 @@ import type { T1, T3 } from '@devvit/web/shared';
 import { NUMBER_SETTINGS } from '../core/config';
 import { evaluateQuick, skipReason, type SkipInput } from '../core/evaluate';
 import { renderComment } from '../core/messages';
-import { effectiveMode, effectiveRepostMode, isAlive, isDeleted, isRemoved, postImages, skipsAsRemoved, type ImageSource } from '../core/post';
+import { effectiveMode, effectiveRepostMode, isAlive, isDeleted, isRemoved, postImages, singleImageUrl, skipsAsRemoved, type ImageSource } from '../core/post';
 import { checkSource } from '../core/rules/sourceComment';
 import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
 import { alert, reasonOf } from './alert';
+import { fetchReason, fetchSize } from './fetch';
 import { audit, enqueue, rateHistory, recordRate, type AuditEntry, type Item, type ItemState, type Kind, type PostRecord } from './store';
 
 const MINUTE = 60_000;
@@ -283,8 +284,21 @@ async function moderateNew(run: Run): Promise<Outcome> {
   // The trigger writes it too; this write is for a post that only the sweep finds.
   if (post.authorId) await recordRate(post.authorId, post.id, rec.createdAt, (cfg.rateLimit?.hours ?? NUMBER_SETTINGS.rateLimitHours.def) * HOUR);
   const parent = post.crosspostParentId ? await getPost(post.crosspostParentId) : undefined;
-  const images = postImages(post, parent);
-  if (hasPendingImages(post, parent, images)) {
+  const source = post.crosspostParentId ? parent : post;
+  const reason = skipReason(cfg, rec.firstMode, skipInput(post), appUserId);
+  let images = postImages(post, parent);
+  let pending = hasPendingImages(post, parent, images);
+  // For a single NSFW image, Reddit gave no size, also days later (status FAILED, 0x0; seen 2026-12-08): the file has it.
+  const file = source && !reason && (pending || images.length === 0) ? singleImageUrl(source.url) : undefined;
+  if (file) {
+    try {
+      images = [{ n: 1, url: file, ...(await fetchSize(file)) }];
+      pending = false;
+    } catch (error) {
+      logLine(run.startedAt, { evt: 'image-size', postId: post.id, kind: item.kind, mode, reason: fetchReason(error) });
+    }
+  }
+  if (pending) {
     if (state.mediaWaits < MEDIA_WAITS) {
       state.mediaWaits += 1;
       return { retryAt: Date.now() + MINUTE };
@@ -295,18 +309,15 @@ async function moderateNew(run: Run): Promise<Outcome> {
       await record(run, { evt: 'media-timeout' });
       return { retryAt: Date.now() + MEDIA_EXTRA_MS };
     }
-  } else if (images.length === 0) {
-    const source = post.crosspostParentId ? parent : post;
-    if (source && IMAGE_POST.test(source.url) && !NOT_PNG_OR_JPG.test(source.url)) {
-      await alert(
-        'no-images',
-        `A post looks like an image post of Reddit, but AWB found no usable image in it: ${post.id}. AWB cannot check the images of such a post, so it passes the image rules. ` +
-          'Reddit may give the data of the images in a form that AWB does not expect.',
-      );
-    }
+  }
+  if (!reason && (pending || images.length === 0) && source && IMAGE_POST.test(source.url) && !NOT_PNG_OR_JPG.test(source.url)) {
+    await alert(
+      `no-images ${post.id}`, // one alert for each post: nobody else checks it
+      `AWB did not get the size of every image of an image post: ${post.id}. An image without a size passes the image rules. Check the post by hand. ` +
+        'Reddit may give the data of the images in a form that AWB does not expect.',
+    );
   }
 
-  const reason = skipReason(cfg, rec.firstMode, skipInput(post), appUserId);
   if (reason) {
     rec.status = `skipped:${reason}`;
     await record(run, { evt: 'skip', reason });

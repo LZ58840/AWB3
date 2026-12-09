@@ -49,7 +49,7 @@ const REPORT = 'comment,distinguish,removeComment,report';
 const closed = (sim: Sim) =>
   new Set<string>(
     [...sim.world.posts.values()]
-      .filter((p) => p.approved || p.deleted || ((p.removed || p.spam) && p.removedBy !== sim.world.app.name && p.removedByCategory !== 'automod_filtered'))
+      .filter((p) => p.approved || p.deleted || ((p.removed || p.spam) && p.removedBy !== sim.world.app.name.toLowerCase() && p.removedByCategory !== 'automod_filtered'))
       .map((p) => p.id),
   );
 

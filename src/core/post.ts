@@ -9,12 +9,12 @@ export const isDeleted = (p: PostState): boolean =>
 export const isRemoved = (p: PostState): boolean => p.removed || p.spam || (!!p.removedByCategory && !isDeleted(p));
 
 // Delete this exception after cut-over 2: the username then belongs to the app (plan 5.2).
-const LEGACY_BOT = 'AnimewallpaperBot';
+const LEGACY_BOT = 'animewallpaperbot'; // Reddit gives `removedBy` in lower case (2026-12-08)
 
 export const skipsAsRemoved = (p: PostState, mode: Mode): boolean =>
   isRemoved(p) &&
   p.removedByCategory !== 'automod_filtered' &&
-  !(mode === 'dry-run' && p.removedBy === LEGACY_BOT);
+  !(mode === 'dry-run' && p.removedBy?.toLowerCase() === LEGACY_BOT);
 
 export const isAlive = (p: PostState): boolean => !isRemoved(p) && !isDeleted(p);
 
@@ -48,6 +48,12 @@ const GALLERY_VALID = 1; // GalleryMediaStatus.VALID
 const IMAGE_POST_URL = /^https?:\/\/(?:(?:i|preview)\.redd\.it\/|(?:www\.)?reddit\.com\/gallery\/)/;
 
 const IMAGE_URL = /^https?:\/\/(?:i|preview)\.redd\.it\/(\w+\.(?:png|jpg|jpeg))(?:\?.*)?$/;
+
+/** The original file of a post with one image: its URL names the file, also when the gallery data has none. A gallery has another URL form. */
+export function singleImageUrl(url: string): string | undefined {
+  const id = IMAGE_URL.exec(url)?.[1];
+  return id && `https://i.redd.it/${id}`;
+}
 
 /** `parent` is the loaded parent post of a crosspost. A crosspost uses the images of its parent. */
 export function postImages(post: ImageSource, parent?: ImageSource): PostImage[] {

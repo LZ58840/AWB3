@@ -10,7 +10,13 @@
       "enable": true,
       "scope": "moderator"
     },
-    "redis": true
+    "redis": true,
+    "http": {
+      "enable": true,
+      "domains": [
+        "i.redd.it"
+      ]
+    }
   },
   "triggers": {
     "onPostSubmit": "/internal/triggers/post-submit",

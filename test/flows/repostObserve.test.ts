@@ -21,7 +21,7 @@ test('the 3.1 manifest (devvit.json and the additions of the tests) is valid for
     false,
   );
   expect(config.permissions.http).toEqual({ enable: true, domains: ['i.redd.it', 'preview.redd.it'] });
-  // The tests of the repost flows use a copy of devvit.json: the root manifest, which 3.0.1 publishes, has none of the 3.1 additions.
+  // The tests of the repost flows use a copy of devvit.json: the root manifest, which 3.0.2 publishes, has none of the 3.1 additions.
   expect(Object.keys(devvit.triggers)).toEqual(['onPostSubmit', 'onPostFlairUpdate']);
   expect(Object.keys(devvit.settings.subreddit)).not.toContain('repostMode');
   const sim = createSim(app, fx, { manifest: manifest31 });

@@ -8,6 +8,7 @@ import {
   isRemoved,
   orientationOf,
   postImages,
+  singleImageUrl,
   skipsAsRemoved,
 } from '../../src/core/post';
 import type { Mode, RepostConfig } from '../../src/core/types';
@@ -89,7 +90,7 @@ describe('skipsAsRemoved', () => {
   });
 
   it('does not skip a legacy-bot removal in dry-run, but skips it in enforce', () => {
-    const byLegacy = state({ removed: true, removedByCategory: 'moderator', removedBy: 'AnimewallpaperBot' });
+    const byLegacy = state({ removed: true, removedByCategory: 'moderator', removedBy: 'animewallpaperbot' }); // as Reddit gives it: lower case
     expect(skipsAsRemoved(byLegacy, 'dry-run')).toBe(false);
     expect(skipsAsRemoved(byLegacy, 'enforce')).toBe(true);
     expect(skipsAsRemoved(byLegacy, 'off')).toBe(true); // the exception is for dry-run only
@@ -244,5 +245,17 @@ describe('postImages', () => {
   it('gives no images for a crosspost whose parent is not available', () => {
     const cross = { url: gallery, gallery: [entry('https://i.redd.it/own.png')], crosspostParentId: 't3_par' };
     expect(postImages(cross)).toEqual([]);
+  });
+});
+
+describe('singleImageUrl', () => {
+  it('gives the original file of a post with one PNG or JPEG', () => {
+    expect(singleImageUrl('https://i.redd.it/a1.jpeg')).toBe('https://i.redd.it/a1.jpeg');
+    expect(singleImageUrl('https://preview.redd.it/a1.png?width=320&s=x')).toBe('https://i.redd.it/a1.png');
+  });
+  it('gives nothing for a gallery, another type, no extension or another host', () => {
+    for (const url of ['https://www.reddit.com/gallery/a1', 'https://i.redd.it/a1.gif', 'https://i.redd.it/a1', 'https://i.redd.it.example.com/a1.png', 'https://external-preview.redd.it/a1.png', '']) {
+      expect(singleImageUrl(url), url).toBeUndefined();
+    }
   });
 });

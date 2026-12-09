@@ -11,6 +11,7 @@ import { isAlive, isDeleted, postImages, skipsAsRemoved } from '../core/post';
 import { addMonths } from '../core/retention';
 import { repostAction } from '../core/rules/repost';
 import type { Failure, Mode, PostImage, RepostMatch } from '../core/types';
+import { fetchReason, openImage } from './fetch';
 import { getPost, inBatches, logLine, modeOf, record, recoverComment, remove, removedBefore, stickyComment, type Outcome, type Run } from './moderate';
 import { repostMonths } from './settings';
 import {
@@ -18,10 +19,8 @@ import {
 } from './store';
 
 const MINUTE = 60_000;
-const FETCH_MS = 10_000; // Devvit ends a request at 30 s: a slow image host must not use all of it
 const MAX_FETCH_ERRORS = 3;
 const SHAPE_TOLERANCE = 0.01; // an image whose shape is more than 1% off the shape that the post gives is another image
-const REDDIT_IMAGE = /^https:\/\/(?:i|preview)\.redd\.it\//; // the two hosts of the domain request (plan 5.7); the end "/" keeps out a port and a user name
 
 // shortcut: S6 (a 320 to 1080 px rendition of an image) is open, so this gives the i.redd.it original for each image: its header and the 16 MP limit
 // bound the cost, and an original over 16 MP is skipped (D17). When S6 gives a rendition URL, return it here; a candidate without a thumbnail
@@ -30,18 +29,15 @@ const REDDIT_IMAGE = /^https:\/\/(?:i|preview)\.redd\.it\//; // the two hosts of
 const imageUrl = (image: PostImage): string => image.url;
 
 /**
- * Plan 5.4 step 2: the bytes of one image, as JPEG or PNG. Only an https URL on the two image hosts of Reddit; no redirect (it could leave them); the
- * body is a stream that stops at the size limit; a length that the host declares is trusted when it is a number. A failure of the host, the network or
- * the length is an error; a size over the limit is a rejection.
+ * Plan 5.4 step 2: the bytes of one image, as JPEG or PNG. The body is a stream that stops at the size limit; a length that the host declares is trusted
+ * when it is a number. A failure of the host, the network or the length is an error; a size over the limit is a rejection.
  */
 export async function fetchImage(url: string): Promise<Uint8Array> {
-  if (!REDDIT_IMAGE.test(url)) throw new Error('not an image URL of Reddit');
-  const response = await fetch(url, { headers: { Accept: 'image/jpeg' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_MS) });
+  const response = await openImage(url);
   const header = response.headers.get('content-length');
   const declared = header !== null && /^\d+$/.test(header) ? Number(header) : undefined;
-  if (!response.ok || (declared !== undefined && declared > MAX_BYTES)) {
+  if (declared !== undefined && declared > MAX_BYTES) {
     await response.body?.cancel(); // the host gets no more of the connection
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     throw new ImageRejected('too-large', `${declared} bytes is over ${MAX_BYTES}`);
   }
   const chunks: Uint8Array[] = [];
@@ -60,9 +56,6 @@ export async function fetchImage(url: string): Promise<Uint8Array> {
   if (declared !== undefined && total !== declared) throw new Error(`${total} bytes of ${declared}`); // a cut download
   return bytes;
 }
-
-/** What is stored of a fetch error: `HTTP nnn` or `fetch failed`. The text of an error can name a host or a path, and Redis holds no URL (AC11). */
-const fetchReason = (error: unknown): string => (error instanceof Error && /^HTTP \d{3}$/.test(error.message) ? error.message : 'fetch failed');
 
 /** The header says what the post says, within 1%; WebP and other formats are rejected by the header read. */
 function checkShape(bytes: Uint8Array, image: PostImage): Uint8Array {

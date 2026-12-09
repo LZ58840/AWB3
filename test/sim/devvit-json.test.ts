@@ -16,10 +16,10 @@ test('the validator has teeth: a route outside /internal is rejected', () => {
   expect(() => parseAppConfigJson({ ...devvit, triggers: { onPostSubmit: '/api/oops' } } as never, false)).toThrow(/pattern/);
 });
 
-test('3.0 permissions: Reddit with moderator scope and Redis, no fetch', () => {
+test('3.0.2 permissions: Reddit with moderator scope, Redis, and fetch from the host of the original images only', () => {
   const { permissions } = parseAppConfigJson(devvit as never, false);
   expect(permissions.reddit).toMatchObject({ enable: true, scope: 'moderator' });
-  expect(permissions.http).toEqual({ enable: false, domains: [] });
+  expect(permissions.http).toEqual({ enable: true, domains: ['i.redd.it'] });
   expect(permissions.media).toBe(false);
 });
 

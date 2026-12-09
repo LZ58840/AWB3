@@ -213,7 +213,7 @@ test('legacyAct: the legacy bot comments, locks and removes, or comments, remove
   await sim.legacyAct(reported.id, 'report');
   const log = (await reddit.getModerationLog({ subredditName: 'wallpapers', moderatorUsernames: ['AnimewallpaperBot'] }).all()).map((e) => [e.type, e.target?.permalink]);
   const [comment] = await reddit.getComments({ postId: removed.id, depth: 1 }).all();
-  expect(await reddit.getPostById(removed.id)).toMatchObject({ removed: true, locked: true, removedBy: 'AnimewallpaperBot', removedByCategory: 'moderator' });
+  expect(await reddit.getPostById(removed.id)).toMatchObject({ removed: true, locked: true, removedBy: 'animewallpaperbot', removedByCategory: 'moderator' });
   expect([comment!.body, comment!.authorName, comment!.distinguishedBy, comment!.stickied]).toEqual(['Removed for a bad size.', 'AnimewallpaperBot', 'moderator', true]);
   expect(log.map(([type]) => type)).toEqual(['removecomment', 'sticky', 'distinguish', 'removelink', 'lock', 'sticky', 'distinguish']);
   expect(log[0]![1]).toContain(reported.id.slice(3)); // the shadow report finds the legacy report by the post id in the permalink

@@ -19,7 +19,7 @@ export const COMMENT_READS = 20;
 const LOG_LIMIT = 500;
 const UNRESOLVED_MS = 48 * HOUR; // a legacy report that no mod touched for 48 hours
 
-// shortcut: the legacy bot name is also in core/post.ts, where it is private; src/core is not open for edit now. Delete both after cut-over 2.
+// The name as the mod log and the comments give it; core/post.ts has it in lower case, as `removedBy` gives it. Delete both after cut-over 2.
 const LEGACY_BOT = 'AnimewallpaperBot';
 
 type Decision = 'remove' | 'report' | 'none';

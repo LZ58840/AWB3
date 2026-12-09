@@ -4,6 +4,7 @@
 // S2 confirmed (2026-11-15): a mod or app removal gives `removed`, removedBy (the mod) and removedByCategory 'moderator'; a removal as
 // spam gives `spam` (not `removed`) with the same two fields; an author delete gives author '[deleted]', no author id, url '' and
 // an empty gallery, with no removal field set; /new hides removed and deleted posts; the mod queue does not hold removed posts.
+// Seen on r/Animewallpaper (2026-12-08): removedBy is in lower case ('animewallpaperbot'), also when the name of the account is not.
 // Still guesses: a filtered post is `removed` with removedBy 'AutoModerator' and removedByCategory 'automod_filtered', /new hides
 // it and the mod queue holds it; absent removal fields are undefined (the harness addPost writes '' instead); which mod log
 // entries exist (distinguish and sticky separately); a missing wiki page is a 404 error.
@@ -236,7 +237,7 @@ export function createWorld({ appName }: { appName: string }) {
 
   function modRemove(id: string, by: string, { spam = false } = {}) {
     const post = need(posts, id);
-    Object.assign(post, { removed: !spam, spam, approved: false, removedBy: by, removedByCategory: 'moderator' });
+    Object.assign(post, { removed: !spam, spam, approved: false, removedBy: by.toLowerCase(), removedByCategory: 'moderator' });
     log(spam ? 'spamlink' : 'removelink', by, post.sub, postTarget(post));
     emit('onPostDelete', post.sub, postDelete(post, addUser(post.author), subOf(post.sub), 'MODERATOR', Date.now()));
   }

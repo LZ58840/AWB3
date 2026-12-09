@@ -1,7 +1,7 @@
-// The 3.1 additions to devvit.json (plan 5.6, 5.7), for the tests of the repost flows. The root devvit.json is the 3.0 manifest and stays so: 3.0.1 is
-// published from the same tree and must have no `http`, no repost settings and no onPostDelete trigger. `manifest31` is a copy of it with the additions;
+// The 3.1 additions to devvit.json (plan 5.6, 5.7), for the tests of the repost flows. The root devvit.json is the 3.0 manifest and stays so: 3.0.2 is
+// published from the same tree and must have no repost settings and no onPostDelete trigger; its `http` has i.redd.it only. `manifest31` is a copy of it with the additions;
 // the simulator takes it as `createSim(app, fx, { manifest: manifest31 })`, and nothing changes the object that devvit.json gives.
-// The 3.1 publish moves these entries into devvit.json (and `http`, which the simulator does not read) and deletes this file.
+// The 3.1 publish moves these entries into devvit.json (and `preview.redd.it` into `http`, which the simulator does not read) and deletes this file.
 import devvit from '../../devvit.json';
 import type { DevvitJson } from './sim';
 

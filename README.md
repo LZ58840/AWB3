@@ -1,11 +1,11 @@
 ![](https://raw.githubusercontent.com/LZ58840/AnimewallpaperBot/main/banner.png)
-# AnimewallpaperBot v3.0.1
+# AnimewallpaperBot v3.0.2
 A specialized moderation app for /r/Animewallpaper and /r/AnimePhoneWallpapers. It replaces the legacy AnimewallpaperBot (v2.7.0) and runs on the Reddit Developer Platform (Devvit) as `animewallpaperbotv3`.
 
 - [Terms of Use](https://www.reddit.com/r/Animewallpaper/wiki/awb-terms)
 - [Privacy Policy](https://www.reddit.com/r/Animewallpaper/wiki/awb-privacy)
 
-Version 3.0.1 makes no external HTTP requests. Version 3.0.1 has no repost check. Version 3.1 adds it.
+Version 3.0.2 fetches only from `i.redd.it`, the image host of Reddit. See [Fetch Domains](#fetch-domains). Version 3.0.2 has no repost check. Version 3.1 adds it.
 
 ## Features
 - Flair Rules (`flairRules`)
@@ -52,7 +52,7 @@ Notes on the checks:
 - If Reddit did not finish an image, AWB3 waits. After about 16 minutes, it checks the post with the images that are ready.
 - The rate limit rule and the source comment rule apply to every post, with or without an image.
 - AWB3 checks a post that AutoModerator holds for review.
-- AWB3 does not ban users. Version 3.0.1 does not report posts.
+- AWB3 does not ban users. Version 3.0.2 does not report posts.
 
 AWB3 does not check these posts:
 - a post that a moderator approved;
@@ -121,18 +121,18 @@ Only moderators see these items.
 The shadow report reads the mod log for actions of the user AnimewallpaperBot. It has no legacy actions to compare when the legacy bot does not run. It leaves out a post when a known difference explains the result, for example a repost action of the legacy bot.
 
 ## Alerts
-AWB3 sends each alert as a mod notification in modmail. The subject has the form `AWB: <reason>`. AWB3 sends at most 1 alert for each reason in 6 hours.
+AWB3 sends each alert as a mod notification in modmail. The subject has the form `AWB: <reason>`. AWB3 sends at most 1 alert for each reason in 6 hours. The reason `no-images` has the post ID, so each such post gets its own alert.
 - `config` - a rule is on, but its settings are not valid or not complete. The alert lists them. Correct the listed settings.
 - `errors` - AWB3 stopped work on a post after repeated errors. Select **AWB: explain** on the post. Check the post by hand.
 - `tick-stalled` - no tick ended in the last 5 minutes, or none ended since the install. AWB3 checks no post. Check new posts by hand.
 - `queue-stalled` - the oldest item in the queue is more than 10 minutes late. Select **AWB: status** to see the queue. AWB3 checks posts more slowly than they arrive.
 - `audit-mismatch` - the mod log and the audit log do not agree on the removals of the last 24 hours. Compare the post IDs in the alert with the mod log.
-- `no-images` - a post looks like a Reddit image post, but AWB3 found no usable image. AWB3 cannot check the images of this post. Check the post by hand.
+- `no-images <post ID>` - AWB3 did not get the size of every image of a post. An image without a size passes the image rules. Check the post by hand.
 
 If the same alert repeats, contact the author. See [Contact](#contact).
 
 ## How It Works
-- Permissions: Reddit API (moderator scope) and Redis. No HTTP permission. The app account does all actions. No action runs as a user.
+- Permissions: Reddit API (moderator scope), Redis, and HTTP for one domain (see [Fetch Domains](#fetch-domains)). The app account does all actions. No action runs as a user.
 - Reddit API: AWB3 reads posts, comments, the list of new posts, the mod queue, and the mod log. It writes comments, pins, locks, removals, and mod notifications.
 - `onPostSubmit` - adds the new post to the queue in Redis and writes the rate-limit record of the author, unless the mode is Off.
 - `onPostFlairUpdate` - adds a skipped post that is less than 48 hours old.
@@ -140,8 +140,13 @@ If the same alert repeats, contact the author. See [Contact](#contact).
 - `sweep` - runs every 5 minutes. Reads the 100 newest posts and the mod queue. Adds the posts that are less than 48 hours old and that AWB3 did not see.
 - `health` - runs every 15 minutes. Sends alerts. Writes one summary of the shadow report each day, when the mode is not Off.
 
+## Fetch Domains
+AWB3 fetches from this domain only:
+
+- `i.redd.it` - the image host of Reddit. For some posts, for example NSFW posts with one image, the Reddit API does not give the width and the height of the image. AWB3 then requests the first 1 MiB of the image file of that post to find them. The image rules need them. The request holds the image address and no user data. AWB3 does not store the file.
+
 ## Data
-Each installation has its own storage in Redis. Redis holds no post titles, no post bodies, and no URLs. AWB3 keeps the user ID of an author only in the rate-limit record. Version 3.0.1 does not download images. It stores no image data.
+Each installation has its own storage in Redis. Redis holds no post titles, no post bodies, and no URLs. AWB3 keeps the user ID of an author only in the rate-limit record. Version 3.0.2 requests the start of an image file (at most 1 MiB) only when Reddit does not give the image size. It does not store the file or other image data.
 
 | Data | What it holds | How long |
 |---|---|---|
@@ -152,7 +157,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 | Tick lock | One lock value. | 45 seconds |
 | App status | The time of the last tick. The error count and the last error. The ID of the app account. The time of the last alert for each reason. The day of the last summary. | No expiry |
 | Install settings | The values that moderators enter. Devvit stores them. | Until moderators change them or uninstall the app |
-| App logs | One JSON line for each decision, skip, and error: the event, the subreddit, the post ID, the mode, the rules, the action, and the duration in milliseconds. An error line has the error text and the stack trace. Devvit stores the logs. | Up to 7 days (see PRIVACY.md) |
+| App logs | One JSON line for each decision, skip, failed read of an image size, and error: the event, the subreddit, the post ID, the mode, the rules, the action, and the duration in milliseconds. An error line has the error text and the stack trace. Devvit stores the logs. | Up to 7 days (see PRIVACY.md) |
 
 ## Stop or Roll Back
 - Set **Mode** to **Off**. AWB3 reads the settings every minute. Then it makes no new check and no new action. AWB3 finishes a removal that it already started.
@@ -160,7 +165,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 - To remove the app, uninstall it. Devvit deletes the data and the settings of the installation. You cannot recover them.
 
 ## Changes from v2.7.0
-- AWB3 has no repost check in version 3.0.1.
+- AWB3 has no repost check in version 3.0.2.
 - AWB3 reads install settings. The legacy bot read the wiki page `awb`. The install settings page rejects a bad value. A rule with a bad setting is off, and AWB3 sends the alert `config`. The legacy bot stopped all moderation without a message.
 - AWB3 numbers the images in a comment by their position in the gallery. The legacy bot numbered only the images that failed.
 - The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself.
