@@ -56,7 +56,7 @@ describe('organize', () => {
     organize(dir);
     expect(bytes(join(dir, 'pairs/case-s/simulated.jpg'))).toEqual(made);
     const report = calibrate(dir);
-    expect(report.total.n).toEqual({ kept: 0, reversed: 0, od8: 0, random: 0, phone: 0, simulated: 1 });
+    expect(report.total.n).toEqual({ kept: 0, reversed: 0, od8: 0, random: 0, phone: 0, simulated: 1, edit: 0 });
     expect(report.total.simulatedRecall).toEqual({ k: 1, n: 1, value: 1 });
   });
 

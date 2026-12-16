@@ -14,13 +14,13 @@ import { audit, enqueue, rateHistory, recordRate, type AuditEntry, type Item, ty
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
-const MEDIA_WAITS = 5;
+export const MEDIA_WAITS = 5;
 const MEDIA_EXTRA_MS = 10 * MINUTE; // one more chance for a slow gallery, after its 5 waits
 const READS = 10; // Reddit reads at one time
 
 /** What the items of one tick request have done so far: the tick keeps to its budget with it (plan 5.3) and keeps an error that an item counted. */
 export interface Tick {
-  /** An image was decoded: the tick starts no other `rp:` item (every image comes from the original path while S6 is open). */
+  /** An image was decoded: the tick starts no other `rp:` item. */
   decoded: boolean;
   /** An item counted an error that its end must not erase (the fetch cap of an `rp:` item). */
   failed: boolean;

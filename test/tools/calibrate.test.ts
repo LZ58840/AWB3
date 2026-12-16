@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { decodeGray } from '../../src/core/image/decode';
-import { prepare, signature, thumbnail, variants } from '../../src/core/image/features';
+import { prepare, rendition, signature, thumbnail, variants } from '../../src/core/image/features';
 import { compare, gate } from '../../src/core/image/match';
 import { calibrate, format, judge, type Kind, type Metrics, type Outcome, readPairs, type Report, summarize } from '../../tools/calibrate';
 
@@ -106,7 +106,7 @@ describe('readPairs: the label files of capture_fixtures.py and the manifest', (
     expect(() => readPairs(folder({ 'calibration-pairs.jsonl': `${ok}\n{not json` }))).toThrow('calibration-pairs.jsonl line 2: not valid JSON');
     const unknown = manifest({ kind: 'sky', subreddit: 'x', query: 'a.jpg', candidate: 'b.jpg' });
     expect(() => readPairs(folder({ 'calibration-pairs.jsonl': `${ok}\n${unknown}` }))).toThrow(
-      'calibration-pairs.jsonl line 2: "kind" must be one of kept, reversed, od8, random, phone, simulated',
+      'calibration-pairs.jsonl line 2: "kind" must be one of kept, reversed, od8, random, phone, simulated, edit',
     );
   });
 
@@ -118,6 +118,15 @@ describe('readPairs: the label files of capture_fixtures.py and the manifest', (
     const { pairs, skipped } = readPairs(dir);
     expect(pairs.map((p) => [p.kind, p.query])).toEqual([['kept', 'c.jpg'], ['reversed', 'b.jpg']]);
     expect(skipped).toEqual({ 'also in the manifest': 1 });
+  });
+
+  it('an edit line of the manifest is newer than the label file too', () => {
+    const dir = folder({
+      'legacy-repost-labels-x.json': [label('X', 'a.jpg', 'b.jpg', 'kept')],
+      'calibration-pairs.jsonl': manifest({ kind: 'edit', subreddit: 'X', query: 'a.jpg', candidate: 'b.jpg' }),
+    });
+    expect(() => readPairs(dir)).not.toThrow();
+    expect(readPairs(dir).pairs.map((p) => p.kind)).toEqual(['edit']);
   });
 
   it('drops a pair that has the same image on both sides', () => {
@@ -180,7 +189,7 @@ describe('summarize: precision, recall and the other rates, computed by hand', (
 
   it('at the default settings', () => {
     const m = summarize(sample, defaults);
-    expect(m.n).toEqual({ kept: 10, reversed: 4, od8: 5, random: 10, phone: 4, simulated: 0 });
+    expect(m.n).toEqual({ kept: 10, reversed: 4, od8: 5, random: 10, phone: 4, simulated: 0, edit: 0 });
     // (a) removals: p1-p5 (5). Flags (report or removal): p1-p7 (7); p8 is outside the gate, p9 is below reportAt, p10 was not found.
     // Negatives removed: r1 (1). Negatives flagged: r1, r2, d1 (3).
     expect(m.precisionRemove).toEqual({ k: 5, n: 6, value: 5 / 6 });
@@ -232,6 +241,13 @@ describe('summarize: precision, recall and the other rates, computed by hand', (
     expect(m.refetchLoss.k).toBe(refetchLoss);
   });
 
+  it('an edit (the same drawing with a clear change) has its own recall and changes no other number', () => {
+    const { n, editRecall, ...rest } = summarize([...sample, outcome('edit', REMOVE), outcome('edit')], defaults);
+    expect(n.edit).toBe(2);
+    expect(editRecall).toEqual({ k: 1, n: 2, value: 0.5 });
+    expect(summarize(sample, defaults)).toMatchObject(rest);
+  });
+
   it('a simulated pair has its own recall and changes no other number', () => {
     const { n, simulatedRecall, ...rest } = summarize([...sample, outcome('simulated', REMOVE), outcome('simulated')], defaults);
     expect(n.simulated).toBe(2);
@@ -262,7 +278,7 @@ describe('summarize: precision, recall and the other rates, computed by hand', (
 
   it('gives no value for a rate without data, and counts nothing for an empty list', () => {
     const m = summarize([], defaults);
-    expect(m.n).toEqual({ kept: 0, reversed: 0, od8: 0, random: 0, phone: 0, simulated: 0 });
+    expect(m.n).toEqual({ kept: 0, reversed: 0, od8: 0, random: 0, phone: 0, simulated: 0, edit: 0 });
     expect(m.precisionRemove).toEqual({ k: 0, n: 0, value: null });
     expect(m.recall).toEqual({ k: 0, n: 0, value: null });
     expect(m.sameBackground.value).toBeNull();
@@ -397,9 +413,9 @@ describe('calibrate on public fixtures', () => {
   it('counts the sets: a legacy pair that the OD8 list names counts once, an unknown outcome counts not at all', () => {
     const report = sample();
     // (a) 3 + 2 kept; (b) 1 reversed (T5) + 2 OD8; (c) 2 random; (e) 1 phone. Skipped: 1 unknown, 1 reversed that is in the OD8 list.
-    expect(report.total.n).toEqual({ kept: 5, reversed: 1, od8: 2, random: 2, phone: 1, simulated: 0 });
-    expect(report.subreddits[AW.toLowerCase()]?.n).toEqual({ kept: 3, reversed: 0, od8: 1, random: 1, phone: 0, simulated: 0 });
-    expect(report.subreddits[AP.toLowerCase()]?.n).toEqual({ kept: 2, reversed: 1, od8: 1, random: 1, phone: 1, simulated: 0 });
+    expect(report.total.n).toEqual({ kept: 5, reversed: 1, od8: 2, random: 2, phone: 1, simulated: 0, edit: 0 });
+    expect(report.subreddits[AW.toLowerCase()]?.n).toEqual({ kept: 3, reversed: 0, od8: 1, random: 1, phone: 0, simulated: 0, edit: 0 });
+    expect(report.subreddits[AP.toLowerCase()]?.n).toEqual({ kept: 2, reversed: 1, od8: 1, random: 1, phone: 1, simulated: 0, edit: 0 });
     expect(report.skipped).toEqual({ 'outcome unknown': 1, 'in the OD8 list': 1 });
     expect(report.problems).toEqual([]);
   });
@@ -470,7 +486,7 @@ describe('calibrate on public fixtures', () => {
     // T6 is the pair where the decision is not obvious (a report at the defaults). The expected value comes from the image core.
     const solo = folder({ 'legacy-repost-labels-x.json': [label('X', 't6-a.jpg', 't6-b.jpg', 'kept')] }, ['t6-a.jpg', 't6-b.jpg']);
     const pair = calibrate(solo, { allowShortfall: true }).pairs[0]!;
-    const load = (name: string) => prepare(decodeGray(new Uint8Array(readFileSync(join(fixtures, name)))));
+    const load = (name: string) => prepare(rendition(decodeGray(new Uint8Array(readFileSync(join(fixtures, name))))));
     const [q, c] = [load('t6-a.jpg'), load('t6-b.jpg')];
     const [found] = gate(variants(q), [{ id: 'c', sig: signature(c) }], defaults.gate);
     const expected = compare(thumbnail(q), thumbnail(c), found!.variant, defaults);

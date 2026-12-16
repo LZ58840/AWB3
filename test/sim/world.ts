@@ -59,6 +59,8 @@ export interface Post {
   url: string;
   flair?: string;
   gallery: Image[];
+  /** The image of the enriched thumbnail: the first one, also when the gallery data has no size (NSFW). Undefined: Reddit has no thumbnail (yet). */
+  cover?: Image;
   crosspostParent?: T3;
   approved: boolean;
   removed: boolean;
@@ -206,7 +208,7 @@ export function createWorld({ appName }: { appName: string }) {
     const post: Post = {
       id, sub: sub.name, author: author.name, authorId: author.id, title: o.title, createdAt: Date.now(), kind, url,
       gallery: kind === 'image' || kind === 'gallery' ? images : kind === 'link' || kind === 'video' ? preview : [],
-      ...(o.flair ? { flair: o.flair } : {}), ...(o.crosspostOf ? { crosspostParent: o.crosspostOf } : {}),
+      ...(kind === 'image' || kind === 'gallery' ? { cover: images[0]! } : {}), ...(o.flair ? { flair: o.flair } : {}), ...(o.crosspostOf ? { crosspostParent: o.crosspostOf } : {}),
       approved: false, removed: false, spam: false, locked: false, reports: [],
     };
     posts.set(id, post);
@@ -412,7 +414,19 @@ export function createWorld({ appName }: { appName: string }) {
     },
   };
 
+  // `post.getEnrichedThumbnail()`. Seen 2026-12-05 to 2026-12-16: a signed URL of the first image, 320 px wide; a post without a thumbnail is an error of the client.
+  const graphQL = {
+    async PersistedQuery({ operationName, variables }: { operationName: string; variables?: { id?: string } }) {
+      if (operationName !== 'GetThumbnailV2') throw notSimulated(`GraphQL ${operationName}`);
+      const { cover } = need(posts, variables!.id!);
+      if (!cover) return { data: { postInfoById: {} }, errors: [] };
+      const image = (query: string) => ({ url: `https://preview.redd.it/${cover.url.split('/').pop()}?width=320${query}&auto=webp&s=0`, dimensions: { width: 320, height: Math.round((320 * cover.height) / cover.width) } });
+      return { data: { postInfoById: { thumbnailV2: { image: image(''), obfuscatedImage: image('&blur=40&format=pjpg'), isObfuscatedDefault: true } } }, errors: [] };
+    },
+  };
+
   const services = new Map<string, object>([
+    [GraphQLDefinition.fullName, strict('GraphQL', graphQL)],
     [LinksAndCommentsDefinition.fullName, strict('LinksAndComments', linksAndComments)],
     [ModerationDefinition.fullName, strict('Moderation', moderation)],
     [ListingsDefinition.fullName, strict('Listings', listings)],
@@ -436,7 +450,7 @@ export function createWorld({ appName }: { appName: string }) {
         },
       }),
     ],
-    ...[FlairDefinition, GraphQLDefinition, ModNoteDefinition, PrivateMessagesDefinition, WidgetsDefinition].map(
+    ...[FlairDefinition, ModNoteDefinition, PrivateMessagesDefinition, WidgetsDefinition].map(
       (definition) => [definition.fullName, strict(definition.fullName.split('.').pop()!, {})] as [string, object],
     ),
   ]);

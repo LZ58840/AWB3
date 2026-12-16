@@ -5,7 +5,7 @@ import { expect, vi } from 'vitest';
 import { fetchImage } from '../../src/server/repost';
 import { createCdn } from '../sim/cdn';
 import { infoText, recordOf, test } from './helpers';
-import { hashOf, image, repostSim, VALLEY } from './repostSupport';
+import { hashOf, image, originalOnly, repostSim, VALLEY } from './repostSupport';
 
 test('fetchImage fetches only an https URL on i.redd.it or preview.redd.it, and asks for nothing else', async () => {
   const cdn = createCdn();
@@ -34,6 +34,7 @@ test('the fetch of an image does not follow a redirect and asks for JPEG or PNG'
 test('the body is read as a stream that stops at 20 MiB, also when the host sends no length', async (fx) => {
   const { sim } = repostSim(fx);
   const post = await sim.submit({ images: [VALLEY] });
+  originalOnly(sim, post);
   let pulls = 0;
   const body = new ReadableStream<Uint8Array>({
     pull(controller) {

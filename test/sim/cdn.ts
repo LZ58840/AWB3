@@ -37,6 +37,8 @@ export function createCdn() {
   const faults = new Map<string, Fault>();
   const requests: { url: string; accept: string }[] = [];
   const key = (url: string) => new URL(url).href;
+  /** A `preview.redd.it` URL that a test did not serve or fail itself gives what the original gives. */
+  const sourceOf = (url: string) => (files.has(url) || faults.has(url) ? url : url.replace(/^https:\/\/preview\.redd\.it\/(\w+\.\w+)\?.*$/, 'https://i.redd.it/$1'));
 
   const respond = (status: number, body: Uint8Array | string, headers: Record<string, string> = {}) => new Response(body as BodyInit, { status, headers }); // Uint8Array<ArrayBufferLike> is not a BodyInit in the newer lib types
 
@@ -45,8 +47,9 @@ export function createCdn() {
     const url = new URL(request.url);
     requests.push({ url: request.url, accept: request.headers.get('accept') ?? '*/*' });
     if (url.protocol !== 'https:' || !HOSTS.has(url.hostname)) throw new TypeError(`fetch failed: ${request.url} is not an allowed domain`);
-    const bytes = files.get(request.url);
-    switch (faults.get(request.url)) {
+    const source = sourceOf(request.url);
+    const bytes = files.get(source);
+    switch (faults.get(source)) {
       case 'timeout':
         throw new Error('context deadline exceeded');
       case 'webp':

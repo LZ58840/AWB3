@@ -170,7 +170,6 @@ test('what the world does not simulate throws, for client methods and for model 
     'modMail.reply': () => reddit.modMail.reply({ conversationId: 'c', body: 'b' }),
     'post.hide': () => p.hide(),
     'post.sticky': () => p.sticky(),
-    'post.getEnrichedThumbnail': () => p.getEnrichedThumbnail(),
   };
   for (const [name, call] of Object.entries(calls)) await expect(Promise.resolve().then(call), name).rejects.toThrow(/not simulated/);
 });

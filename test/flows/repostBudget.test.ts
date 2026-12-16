@@ -1,4 +1,4 @@
-// Plan 5.3 "Budget": a tick decodes at most one image (every image comes from the original path while S6 is open), the other items of the tick go on
+// Plan 5.3 "Budget": a tick decodes at most one image, the other items of the tick go on
 // after the decode, and a tick stays within its Redis calls (tick <= 250).
 import { redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';

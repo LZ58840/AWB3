@@ -117,6 +117,12 @@ function fit(g: Gray, side: number): Gray {
   return scale === 1 ? g : resize(g, Math.max(1, Math.round(g.width * scale)), Math.max(1, Math.round(g.height * scale)));
 }
 
+const RENDITION_WIDTH = 320; // the width of the thumbnail that Reddit gives for a post (S6, 2026-12-05)
+
+/** An original at the size of Reddit's thumbnail, so that the images of the index all have one size (never enlarge). Before `prepare`. */
+export const rendition = (g: Gray): Gray =>
+  g.width <= RENDITION_WIDTH ? g : resize(g, RENDITION_WIDTH, Math.max(1, Math.round((g.height * RENDITION_WIDTH) / g.width)));
+
 /** The image that all features come from: bars trimmed, at most 640 px on the long side. */
 export function prepare(g: Gray): Gray {
   return fit(trimBars(g), WORKING_SIDE);

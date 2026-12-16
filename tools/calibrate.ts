@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { join, resolve } from 'node:path';
 import { NUMBER_SETTINGS } from '../src/core/config';
 import { decodeGray } from '../src/core/image/decode';
-import { type Gray, prepare, type QueryVariant, type Signature, signature, thumbnail, transform, type Variant, variants as queryVariants } from '../src/core/image/features';
+import { type Gray, prepare, type QueryVariant, rendition, type Signature, signature, thumbnail, transform, type Variant, variants as queryVariants } from '../src/core/image/features';
 import { align, type Candidate, decide, type Decision, type GateHit, gate, type MatchSettings, tileCheck, type Tiles } from '../src/core/image/match';
 
 // The decoder's own cap (src/core/image/decode.ts). A larger file is left out before it is read, and the download command in --help stops at it.
@@ -43,7 +43,8 @@ Progress goes to stderr. A run decodes every image again. Measured: about 0.8 s 
 Folder layout
   DIR/images/<name>
       One file per image: JPEG or PNG. The tool leaves out WebP, files over 16 megapixels and files over 20 MiB (the app has the same
-      limits). <name> is the last part of the image URL: https://i.redd.it/abc123.jpg is images/abc123.jpg.
+      limits for an original), and makes each image 320 px wide, as the app does. <name> is the last part of the image URL:
+      https://i.redd.it/abc123.jpg is images/abc123.jpg.
       To download the images of the label files, run this in the repository root. The label files hold URLs from outside. So grep keeps
       only https URLs of i.redd.it and preview.redd.it, curl takes only https, curl follows no redirect (a redirect could leave
       these hosts), and curl stops at 20 MiB:
@@ -65,6 +66,7 @@ Folder layout
                      random   two unrelated images: not a repost, set (c)
                      phone    the same picture as a desktop image and as a phone image: a repost, set (e)
                      simulated  an image and a lightly changed copy of it (tools/organize_pairs.ts): its own recall, in no S9 set
+                     edit        the same drawing with a clear change (colors, background, close crop, tilt): its own recall, in no S9 set
                      kept, reversed   as in the label files (use them if you have no label file)
         "subreddit"  the subreddit name
         "query"      the new image: a name in images/ (a URL also works: its last part is the name)
@@ -74,7 +76,7 @@ Folder layout
       Example:
         {"kind":"od8","subreddit":"Animewallpaper","query":"abc123.jpg","candidate":"def456.jpg","source":"OD8 message"}
       A kept or reversed pair is dropped when an od8 line names the same two images: the OD8 list wins (S9 set (a)).
-      A record of a label file is dropped when a kept or reversed line names the same two images: the manifest is newer.
+      A record of a label file is dropped when a kept, reversed or edit line names the same two images: the manifest is newer.
 
 What the numbers mean (at the settings of the row)
   A pair is "flagged" when the 50 nearest gate hits of the new image hold the older image, and stages 2 and 3 give a match: NCC and
@@ -123,10 +125,11 @@ const WIDEST_GATE = Math.max(...GRID.map((s) => s.gate));
 
 /**
  * `kept`, `reversed`: legacy label outcomes (sets a and b). `od8`: complaint pairs (part of b). `random`: set c. `phone`: set e.
+ * `edit`: the same drawing with a clear change; in no S9 set (the owner, 2026-12-16): 3.1 does not look for these.
  * `simulated`: an image and a changed copy of it (tools/organize_pairs.ts); in no S9 set, because our own recipe made the change.
  */
-export type Kind = 'kept' | 'reversed' | 'od8' | 'random' | 'phone' | 'simulated';
-const KINDS: Kind[] = ['kept', 'reversed', 'od8', 'random', 'phone', 'simulated'];
+export type Kind = 'kept' | 'reversed' | 'od8' | 'random' | 'phone' | 'simulated' | 'edit';
+const KINDS: Kind[] = ['kept', 'reversed', 'od8', 'random', 'phone', 'simulated', 'edit'];
 
 export interface Pair {
   kind: Kind;
@@ -212,7 +215,7 @@ export function readPairs(dir: string): { pairs: Pair[]; skipped: Record<string,
   }
   const unordered = (p: Pair) => [p.query, p.candidate].sort().join('/');
   const od8 = new Set(all.filter((p) => p.kind === 'od8').map(unordered));
-  const newer = new Set(all.slice(fromLabels).filter((p) => p.kind === 'kept' || p.kind === 'reversed').map(unordered));
+  const newer = new Set(all.slice(fromLabels).filter((p) => p.kind === 'kept' || p.kind === 'reversed' || p.kind === 'edit').map(unordered));
   const pairs: Pair[] = [];
   for (const [i, p] of all.entries()) {
     if (p.query === p.candidate) skip('same image on both sides');
@@ -264,6 +267,8 @@ export interface Metrics {
   phoneRecall: Ratio;
   /** Simulated pairs that are flagged. */
   simulatedRecall: Ratio;
+  /** Edit pairs that are flagged. */
+  editRecall: Ratio;
   /** Flagged positives that the re-fetch path would lose (set f), of all positives. */
   refetchLoss: Ratio;
   /** Positives whose older image is more than 30 days older (set f). */
@@ -288,6 +293,7 @@ export function summarize(outcomes: Outcome[], s: MatchSettings): Metrics {
   const od8 = of('od8');
   const phone = of('phone');
   const simulated = of('simulated');
+  const edit = of('edit');
   const lost = positives.filter((r) => r.action !== 'none' && isOld(r.o) && r.o.hit!.rank >= REFETCH_TOP).length;
   return {
     n: Object.fromEntries(KINDS.map((k) => [k, of(k).length])) as Record<Kind, number>,
@@ -300,6 +306,7 @@ export function summarize(outcomes: Outcome[], s: MatchSettings): Metrics {
     top50NoRotation: ratio(near(positives, (o) => o.distanceNoRotation), positives.length),
     phoneRecall: ratio(flagged(phone), phone.length),
     simulatedRecall: ratio(flagged(simulated), simulated.length),
+    editRecall: ratio(flagged(edit), edit.length),
     refetchLoss: ratio(lost, positives.length),
     old: positives.filter((r) => isOld(r.o)).length,
   };
@@ -444,7 +451,7 @@ export function calibrate(dir: string, opts: { allowShortfall?: boolean; log?: (
         problems.push(`image file too large: images/${name} (${info.size} bytes, the limit is ${MAX_IMAGE_BYTES})`);
         return;
       }
-      const gray = prepare(decodeGray(new Uint8Array(readFileSync(file))));
+      const gray = prepare(rendition(decodeGray(new Uint8Array(readFileSync(file))))); // 320 px wide, as the app reads it
       const variants = asQuery.has(name) ? queryVariants(gray) : undefined;
       images.set(name, { sig: variants ? variants[0]!.sig : signature(gray), thumb: thumbnail(gray), variants });
     } catch (e) {
@@ -588,6 +595,7 @@ export function format(r: Report): string {
     ['top-50 recall, without rotation variants', (m) => cell(m.top50NoRotation)],
     ['recall on set (e): desktop/phone pairs', (m) => cell(m.phoneRecall)],
     ['recall on simulated pairs (in no set)', (m) => cell(m.simulatedRecall)],
+    ['recall on edits (in no set)', (m) => cell(m.editRecall)],
     ['recall loss of the re-fetch path', (m) => cell(m.refetchLoss)],
   ];
   out.push('', 'RESULTS AT THE DEFAULT SETTINGS');

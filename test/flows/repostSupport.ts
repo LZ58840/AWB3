@@ -7,6 +7,7 @@ import { fixture } from '../image/helpers';
 import { createCdn } from '../sim/cdn';
 import { manifest31 } from '../sim/manifest31';
 import { createSim, type Sim } from '../sim/sim';
+import type { Post } from '../sim/world';
 import { SUB, type Fx } from './helpers';
 
 /** An image of test/fixtures/images for `sim.submit`: the fake image host serves `bytes` at its URL. The fixtures are 640x360 unless said. */
@@ -23,6 +24,12 @@ export function repostSim(fx: Fx, settings: Record<string, string | number | boo
   expect(sim.unrouted(), 'the app serves each endpoint of the 3.1 manifest').toEqual([]);
   return { sim, cdn, inst };
 }
+
+/** The URL of the 320 px image that Reddit gives for the first image of a post. */
+export const thumbnailUrl = (post: Post) => `https://preview.redd.it/${post.cover!.url.split('/').pop()}?width=320&auto=webp&s=0`;
+
+/** Makes the app read the original of a single image: the thumbnail of the post shows another file, as for the later images of a gallery. */
+export const originalOnly = (sim: Sim, { id }: Post) => void (sim.world.posts.get(id)!.cover = { url: 'https://i.redd.it/other.jpg', width: 640, height: 360, status: 1 });
 
 /** The keys of the repost index and its delete records that the app wrote and that still exist (plan 5.5). */
 export const indexKeys = async (sim: Sim) => (await sim.keys()).filter(({ key }) => /^(sig|sigidx|th|gone):/.test(key));

@@ -6,7 +6,7 @@ import { expect, vi } from 'vitest';
 import { fixture } from '../image/helpers';
 import { T0 } from '../sim/clock';
 import { deferred, HOUR, killAt, MINUTE, recordOf, test } from './helpers';
-import { hashOf, indexKeys, queued, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
+import { hashOf, indexKeys, originalOnly, queued, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined); // a fetch error is logged as an error
 
@@ -15,6 +15,7 @@ for (const fault of ['notFound', 'timeout', 'badLength'] as const) {
     quiet();
     const { sim, cdn } = repostSim(fx);
     const post = await sim.submit({ images: [VALLEY] });
+    originalOnly(sim, post);
     cdn.fail(post.gallery[0]!.url, fault);
     await sim.advance('1m');
     expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', repost: { next: 0 }, items: { rp: { fetchErrors: 1 } } });
@@ -138,6 +139,7 @@ test('a WebP image is skipped with an audit entry and no retry; the other images
 test('an image over 16 megapixels is skipped from its header', async (fx) => {
   const { sim, cdn } = repostSim(fx);
   const post = await sim.submit({ images: [{ width: 1000, height: 1000, bytes: VALLEY.bytes }] }); // the header that the host serves says 20000x20000: also 1:1
+  originalOnly(sim, post);
   cdn.fail(post.gallery[0]!.url, 'huge');
   await sim.advance('2m');
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'rp', evt: 'repost-image-skipped', reason: 'too-large, image #1' }));
@@ -148,6 +150,7 @@ test('an image over 16 megapixels is skipped from its header', async (fx) => {
 test('an image that declares more than 20 MiB is skipped before its body is read, and the connection is let go', async (fx) => {
   const { sim } = repostSim(fx);
   const post = await sim.submit({ images: [VALLEY] });
+  originalOnly(sim, post);
   let pulls = 0;
   let cancelled = false;
   // highWaterMark 0: the stream reads nothing until a reader asks for a chunk.

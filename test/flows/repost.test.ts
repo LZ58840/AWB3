@@ -2,10 +2,10 @@
 // stored; a later post that looks like it is reported (report only, the default), or removed (report only off, a match at the removal limit).
 import { expect, vi } from 'vitest';
 import { decodeGray } from '../../src/core/image/decode';
-import { encodeSignature, encodeThumbnail, prepare, signature, thumbnail } from '../../src/core/image/features';
+import { encodeSignature, encodeThumbnail, prepare, rendition, signature, thumbnail } from '../../src/core/image/features';
 import { T0 } from '../sim/clock';
 import { DAY, recordOf, REMOVAL, test } from './helpers';
-import { hashOf, image, indexKeys, queued, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
+import { hashOf, image, indexKeys, queued, REPORT, repostComment, repostSim, thumbnailUrl, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 /** The end of week 2026-50 (Mon 2026-12-14), 6 months and 2 weeks later: the end of every hash key of a post of 2026-12-08 (plan 5.4 step 5). */
 const END = Date.UTC(2027, 5, 28);
@@ -22,7 +22,7 @@ test('an image post gets an `rp:` item when repostMode is on and none when it is
   const on = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
   expect((await recordOf(sim, on.id))?.items.rp).toMatchObject({ leases: 1, open: false });
-  expect(cdn.requests).toEqual([{ url: on.gallery[0]!.url, accept: 'image/jpeg' }]); // the image of Reddit, as JPEG or PNG
+  expect(cdn.requests).toEqual([{ url: thumbnailUrl(on), accept: 'image/jpeg' }]); // the 320 px image of Reddit, as JPEG or PNG
   expect(await queued()).toEqual([]);
 });
 
@@ -31,7 +31,7 @@ test('the first image post is stored: the list of its keys, its hash until the e
   const post = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
   const keys = Object.fromEntries((await indexKeys(sim)).map((entry) => [entry.key, entry]));
-  const gray = prepare(decodeGray(VALLEY.bytes));
+  const gray = prepare(rendition(decodeGray(VALLEY.bytes)));
   expect(Object.keys(keys).sort()).toEqual(['sig:2026-50', `sigidx:${post.id}`, `th:${post.id}:1`]);
   expect(keys[`sigidx:${post.id}`]).toMatchObject({ text: '2026-50:1', expiresAt: END });
   expect(JSON.parse(keys['sig:2026-50']!.text)).toEqual({ [`${post.id}:1`]: `${T0}:${encodeSignature(signature(gray))}` });
@@ -324,7 +324,7 @@ test('an rp: item that waits when the mode goes off stops: no more fetch, nothin
   await sim.advance('1m'); // `new:` passed the post; the first fetch failed
   inst.set({ mode: 'off' });
   await sim.advance('3m');
-  expect(cdn.requests).toHaveLength(1);
+  expect(cdn.requests).toHaveLength(2); // the thumbnail and the original of the first attempt
   expect(await recordOf(sim, post.id)).toMatchObject({ repost: { status: 'skipped:mode-off', next: 0 } });
   expect(await queued()).toEqual([]);
   expect(await indexKeys(sim)).toEqual([]);
@@ -421,7 +421,7 @@ test('turning the repost check off stops the items that wait: no more fetch, not
   await sim.advance('1m');
   inst.set({ repostMode: 'off' });
   await sim.advance('3m');
-  expect(cdn.requests).toHaveLength(1);
+  expect(cdn.requests).toHaveLength(2); // the thumbnail and the original of the first attempt
   expect(await recordOf(sim, post.id)).toMatchObject({ repost: { status: 'skipped:repost-off' } });
   expect(await queued()).toEqual([]);
   expect(await indexKeys(sim)).toEqual([]);

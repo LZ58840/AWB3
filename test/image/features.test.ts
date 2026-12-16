@@ -8,6 +8,7 @@ import {
   hashHex,
   phash,
   prepare,
+  rendition,
   resize,
   type Signature,
   signature,
@@ -177,6 +178,20 @@ describe('thumbnail: 128 px on the long side', () => {
     const t = thumbnail(blank(640, 360, 200));
     expect(t.data).toBeInstanceOf(Uint8Array);
     expect(new Set(t.data)).toEqual(new Set([200]));
+  });
+});
+
+describe('rendition: an original at the 320 px width of the thumbnail of Reddit', () => {
+  const flat = (width: number, height: number): Gray => ({ width, height, data: new Uint8Array(width * height) });
+  it('makes a landscape and a portrait image 320 px wide', () => {
+    expect(rendition).toBeTypeOf('function');
+    expect(rendition(flat(1920, 1080))).toMatchObject({ width: 320, height: 180 });
+    expect(rendition(flat(1406, 2499))).toMatchObject({ width: 320, height: 569 }); // Reddit gave 568 (2026-12-05): 1 px of rounding
+  });
+  it('keeps an image that is not wider', () => {
+    expect(rendition).toBeTypeOf('function');
+    const small = flat(320, 700);
+    expect(rendition(small)).toBe(small);
   });
 });
 
