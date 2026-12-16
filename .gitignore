@@ -8,7 +8,7 @@ __pycache__/
 .venv/
 *.pyc
 
-# BEGIN heph-generated (managed by `heph tool gen-gitignore` — do not edit)
+# BEGIN heph-generated (managed by `heph tool codegen gitignore` — do not edit)
 # END heph-generated
 .vitest/
 spike-logs*.jsonl
