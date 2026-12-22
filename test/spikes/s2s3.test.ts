@@ -635,7 +635,7 @@ test('menu "S4: decode this post" fetches the image, logs the fetch, waits 1 s, 
   const [fetched, decoded] = lines();
   expect(fetched).toEqual({ s4: 'fetch', at: expect.any(Number), id: 't3_p1', url: PNG, status: 200, contentType: 'image/png', bytes: PNG_BYTES.length, ms: expect.any(Number) });
   expect(decoded).toEqual({
-    s4: 'decode', at: expect.any(Number), id: 't3_p1', format: 'png', width: 24, height: 16, ms: expect.any(Number), rssMbBefore: expect.any(Number), rssMbAfter: expect.any(Number),
+    s4: 'decode', at: expect.any(Number), id: 't3_p1', format: 'png', width: 24, height: 16, rendition: '24x16', ms: expect.any(Number), rssMbBefore: expect.any(Number), rssMbAfter: expect.any(Number),
   });
   expect(decoded!.at - fetched!.at).toBe(1000); // Devvit can send the fetch line during this wait, before the decode blocks the event loop
 });
@@ -647,6 +647,25 @@ test('menu "S4: decode this post" decodes a JPEG; the URL of the post goes throu
   await decodePost();
   expect(fetch).toHaveBeenCalledExactlyOnceWith('https://i.redd.it/pic.jpeg', expect.anything());
   expect(lines()).toMatchObject([{ s4: 'fetch', url: 'https://i.redd.it/pic.jpeg', contentType: 'image/jpeg', bytes: JPEG_BYTES.length }, { s4: 'decode', format: 'jpeg', width: 40, height: 24 }]);
+});
+
+test('menu "S4: decode this post" runs the decoder of 3.1: an original over 320 px wide is logged at 320 px wide after the decode', async ({ mocks }) => {
+  const lines = capture();
+  fetchBytes(encodeJpeg(rgba(800, 480), 90).data, 'image/jpeg');
+  addPost(mocks);
+  await decodePost();
+  expect(lines()[1]).toMatchObject({ s4: 'decode', format: 'jpeg', width: 800, height: 480, rendition: '320x192' });
+});
+
+test('menu "S4: decode this post" logs the 16 MP limit of 3.1 as a decode error, before it decodes', async ({ mocks }) => {
+  const lines = capture();
+  const big = new Uint8Array(PNG_BYTES);
+  new DataView(big.buffer).setUint32(16, 4001); // the IHDR width: 4001 x 4001 is over 16 MP
+  new DataView(big.buffer).setUint32(20, 4001);
+  fetchBytes(big, 'image/png');
+  addPost(mocks);
+  await decodePost();
+  expect(lines()[1]).toMatchObject({ s4: 'decode', error: expect.stringContaining('over 16 megapixels') });
 });
 
 test('menu "S4: decode this post" takes the first gallery entry on i.redd.it or preview.redd.it, as its i.redd.it original, when the post URL is not an image', async ({ mocks }) => {

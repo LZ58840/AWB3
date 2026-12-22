@@ -6,6 +6,8 @@ import { decode as decodePng, encode as encodePng } from 'fast-png';
 import { decode as decodeJpeg } from 'jpeg-js';
 import type { MenuItemRequest, T3, UiResponse } from '@devvit/web/shared';
 import { Hono, type Context } from 'hono';
+import { decodeGray } from '../../../src/core/image/decode';
+import { rendition } from '../../../src/core/image/features';
 
 export const app = new Hono();
 
@@ -229,9 +231,11 @@ async function probeDecode(id: T3) {
     if (!png && !magic.startsWith('ffd8')) throw new Error(`not a PNG or JPEG (first bytes ${magic})`);
     const rssMbBefore = rssMb();
     const decodeStart = performance.now();
-    const image = png ? decodePng(body) : decodeJpeg(body, { useTArray: true, maxResolutionInMP: 64, maxMemoryUsageInMB: 1024 });
+    const image = decodeGray(body); // the decode of 3.1 (16 MP limit), then its 320 px copy
+    const small = rendition(image);
     log({
-      s4: 'decode', at: Date.now(), id, format: png ? 'png' : 'jpeg', width: image.width, height: image.height, ms: Math.round(performance.now() - decodeStart), rssMbBefore, rssMbAfter: rssMb(),
+      s4: 'decode', at: Date.now(), id, format: png ? 'png' : 'jpeg', width: image.width, height: image.height, rendition: `${small.width}x${small.height}`,
+      ms: Math.round(performance.now() - decodeStart), rssMbBefore, rssMbAfter: rssMb(),
     });
   } catch (error) {
     log({ s4: step, at: Date.now(), id, error: String(error) });

@@ -20,7 +20,7 @@ export interface Signature {
   windows: Hash[];
 }
 
-export type Variant = 'identity' | 'mirror' | 'rot90' | 'rot90-mirror' | 'rot270' | 'rot270-mirror';
+export type Variant = 'identity' | 'mirror' | 'rot90' | 'rot90-mirror' | 'rot270' | 'rot270-mirror' | 'rot180' | 'rot180-mirror';
 
 export interface QueryVariant {
   name: Variant;
@@ -56,11 +56,11 @@ export function crop(g: Gray, x: number, y: number, w: number, h: number): Gray 
   return { width: w, height: h, data };
 }
 
-/** Mirror (left-right) and 90 degree rotations (rot90 is counter-clockwise, as np.rot90); "-mirror" mirrors the rotated image. */
+/** Mirror (left-right), 90 and 180 degree rotations (rot90 is counter-clockwise, as np.rot90); "-mirror" mirrors the rotated image (rot180-mirror: upside down). */
 export function transform(g: Gray, v: Variant): Gray {
   if (v === 'identity') return g;
   const { width: w, height: h } = g;
-  const [nw, nh] = v === 'mirror' ? [w, h] : [h, w];
+  const [nw, nh] = v === 'mirror' || v.startsWith('rot180') ? [w, h] : [h, w];
   const data = g.data instanceof Uint8Array ? new Uint8Array(w * h) : new Float32Array(w * h);
   for (let y = 0; y < nh; y++) {
     for (let x = 0; x < nw; x++) {
@@ -74,7 +74,11 @@ export function transform(g: Gray, v: Variant): Gray {
               ? (h - 1 - x) * w + y
               : v === 'rot90-mirror'
                 ? (h - 1 - x) * w + (w - 1 - y)
-                : x * w + y; // rot270-mirror
+                : v === 'rot180'
+                  ? (h - 1 - y) * w + (w - 1 - x)
+                  : v === 'rot180-mirror'
+                    ? (h - 1 - y) * w + x
+                    : x * w + y; // rot270-mirror
       data[y * nw + x] = g.data[from]!;
     }
   }
@@ -203,7 +207,7 @@ export function signature(g: Gray): Signature {
   };
 }
 
-/** The query as the gate sees it: identity and mirror (with windows), and four rotations (pHash only). */
+/** The query as the gate sees it: identity and mirror (with windows), and six rotations (pHash only). */
 export function variants(g: Gray): QueryVariant[] {
   const turned = (name: Variant): QueryVariant => {
     const t = transform(g, name);
@@ -216,6 +220,8 @@ export function variants(g: Gray): QueryVariant[] {
     turned('rot90-mirror'),
     turned('rot270'),
     turned('rot270-mirror'),
+    turned('rot180'),
+    turned('rot180-mirror'),
   ];
 }
 

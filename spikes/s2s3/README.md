@@ -161,7 +161,7 @@ The item fetches the image of the post and writes an `s4` line with the key `fet
 
 The fetch works only after Reddit approved the domains (step 9). Before the approval, the `fetch` line shows the error of the fetch. That error is also a result.
 
-The decode of an 8K image can fail with an error or a timeout (Devvit ends a request at 30 seconds). A failure is also a result. Do not click the item again on the same post.
+The decode of an 8K image can fail with an error or a timeout (Devvit ends a request at 30 seconds). A failure is also a result. Do not click the item again on the same post. Since 2026-12-21 the item runs the decoder of 3.1, so an 8K image (over 16 MP) gives the error `over 16 megapixels` at once. For the 16 MP test, use step 9d.
 
 If an item gives "Something went wrong", copy what the second terminal shows for it (the start line, and any line from the runtime). Give it to the agent. Then go to step 8.
 
@@ -212,6 +212,23 @@ The menu item "S2: dump listed posts" reads the posts in the setting "S2: posts 
 2. Open the install settings page (step 7). Put the post IDs in "S2: posts to dump", turn "S6: fetch probe" off, and save.
 3. As the moderator of r/LZ58840, open the three-dot menu of the subreddit page. Click "S2: dump listed posts". The toast says how many posts were read.
 4. Tell the agent. The log keeps the lines for 7 days.
+
+## Step 9d. S4 with 16 MP files (3.1 decoder): done, PASS
+
+3.1 decodes the original of a gallery image after the cover, and of a post without a thumbnail. The limit is 16 MP. The item "S4: decode this post" runs the same decoder as 3.1 and writes the 320 px size (`rendition`). This step found out if Devvit can decode a 16 MP image. It can, so the limit stays at 16 MP.
+
+Results of 2026-12-22. Reddit writes each upload again, so the served file is not the file in `spike-images/`:
+
+| Run | Post | File from Reddit | Memory at the start | Result |
+|---|---|---|---|---|
+| 1 | `s4-16mp.jpg` | 4000x4000 JPEG 4:2:0, 0.6 MB (the upload is 4:4:4) | 155 MB | Pass: `rendition` `320x320`, 2,819 ms |
+| 1 | `s4-16mp.png` | 4000x4000 PNG, 16.6 MB (the upload has 7.8 MB) | 399 MB, left from the JPEG | "Something went wrong", no `decode` line |
+| 1 | `s4-over16mp.jpg` | 4100x4100 JPEG | 154 MB | Pass: refused with `over 16 megapixels` |
+| 2 | `s4-16mp.png` | the same PNG | 155 MB (new process) | Pass: `rendition` `320x320`, 1,847 ms |
+
+So one 16 MP image decodes in a new process. A second large image in the same process can crash it. In 3.1, a later tick then tries that image again. A 16 MP JPEG of the type 4:4:4 is not tested, because Reddit changed the upload to 4:2:0.
+
+To repeat the test, start `npx devvit playtest r/LZ58840` again before each post, so that each decode gets a new process. The start line in the log must show an `rssMb` of less than 200. Pass: `rendition` `320x320` and an `ms` of less than 10,000.
 
 ## Step 10. The canary chain (S8)
 

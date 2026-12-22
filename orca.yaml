@@ -1,0 +1,36 @@
+# Orca project defaults. Orca runs `scripts.setup` in each new worktree, after you approve this file once.
+# A setup script in Orca's own repo settings takes priority over this one, so keep that field empty.
+
+scripts:
+  setup: |
+    set -euo pipefail
+
+    # Local files that git ignores. They are links, so all worktrees share the one copy in the main checkout:
+    # an edit or a delete inside a linked folder changes that copy.
+    for path in \
+      .heph \
+      test/fixtures/private \
+      spike-images \
+      .omc/autopilot \
+      .omc/drafts \
+      .omc/sessions \
+      .omc/ultragoal \
+      .omc/plans \
+      .omc/research \
+      .omc/notepads \
+      .omc/project-memory.json
+    do
+      if [ ! -e "$ORCA_ROOT_PATH/$path" ]; then
+        echo "orca setup: no $path in the main checkout, not linked"
+      elif [ -e "$path" ] || [ -L "$path" ]; then
+        echo "orca setup: $path is already here, not linked"
+      else
+        mkdir -p "$(dirname "$path")"
+        ln -s "$ORCA_ROOT_PATH/$path" "$path"
+      fi
+    done
+
+    direnv allow
+    direnv exec . npm ci
+    direnv exec . python3 -m venv tools/.venv
+    tools/.venv/bin/pip install -q -r tools/requirements.txt

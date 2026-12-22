@@ -139,8 +139,8 @@ describe('tileCheck + decide on image pairs: 9 and 10 scattered changed tiles', 
 // ---- gate ----
 
 const hash = (hex: string): Hash => [parseInt(hex.slice(0, 8), 16), parseInt(hex.slice(8), 16)];
-// Eight hashes that are 32 or 64 bits apart from each other (checked below).
-const [A, B, C, D, E, F, G, H] = [
+// Ten hashes that are 32 or 64 bits apart from each other (checked below).
+const [A, B, C, D, E, F, G, H, I, J] = [
   '0000000000000000',
   'ffffffffffffffff',
   'ffffffff00000000',
@@ -149,7 +149,9 @@ const [A, B, C, D, E, F, G, H] = [
   '0000ffff0000ffff',
   'ff00ff00ff00ff00',
   '00ff00ff00ff00ff',
-].map(hash) as [Hash, Hash, Hash, Hash, Hash, Hash, Hash, Hash];
+  'f0f0f0f0f0f0f0f0',
+  '0f0f0f0f0f0f0f0f',
+].map(hash) as [Hash, Hash, Hash, Hash, Hash, Hash, Hash, Hash, Hash, Hash];
 
 /** A hash that differs from `h` in exactly `n` bits (the lowest ones). */
 const apart = (h: Hash, n: number): Hash => [(h[0] ^ (n > 32 ? 2 ** (n - 32) - 1 : 0)) >>> 0, (h[1] ^ (n >= 32 ? 0xffffffff : 2 ** n - 1)) >>> 0];
@@ -163,7 +165,7 @@ const sig = (shape: Shape, phash: Hash, windows: Hash[] = []): Signature => ({
   windows,
 });
 
-/** The six variants of a query. Identity is `A`, mirror `B`, the rotations `C` to `F`; a rotation turns the orientation. */
+/** The eight variants of a query. Identity is `A`, mirror `B`, the 90 degree rotations `C` to `F` (they turn the orientation), the 180 degree ones `I` and `J`. */
 function query(shape: 'landscape' | 'portrait', windows: { identity?: Hash[]; mirror?: Hash[] } = {}): QueryVariant[] {
   const turned = (name: QueryVariant['name'], phash: Hash) => ({ name, sig: sig(shape === 'landscape' ? 'portrait' : 'landscape', phash) });
   return [
@@ -173,6 +175,8 @@ function query(shape: 'landscape' | 'portrait', windows: { identity?: Hash[]; mi
     turned('rot90-mirror', D),
     turned('rot270', E),
     turned('rot270-mirror', F),
+    { name: 'rot180', sig: sig(shape, I) },
+    { name: 'rot180-mirror', sig: sig(shape, J) },
   ];
 }
 
@@ -192,7 +196,7 @@ describe('hamming', () => {
 
 describe('gate: hashes against the stored signatures', () => {
   it('uses test hashes that are far enough apart', () => {
-    const all = [A, B, C, D, E, F, G, H];
+    const all = [A, B, C, D, E, F, G, H, I, J];
     for (const x of all) for (const y of all) if (x !== y) expect(hamming(x, y)).toBeGreaterThan(22);
     expect(hamming(apart(A, 22), A)).toBe(22);
     expect(hamming(apart(A, 40), A)).toBe(40);
@@ -262,10 +266,24 @@ describe('gate: hashes against the stored signatures', () => {
       expect(gate(query('portrait'), [candidate('w', sig('landscape', apart(E, 3)))], 22)).toEqual([{ id: 'w', distance: 3, variant: 'rot270' }]);
     });
 
+    it('compares the 180 degree variants (turned, and flipped upside down) when the orientation is the same, or one image is square', () => {
+      expect(gate(query('landscape'), [candidate('w', sig('landscape', apart(I, 3)))], 22)).toEqual([{ id: 'w', distance: 3, variant: 'rot180' }]);
+      expect(gate(query('portrait'), [candidate('t', sig('portrait', apart(J, 2)))], 22)).toEqual([{ id: 't', distance: 2, variant: 'rot180-mirror' }]);
+      expect(gate(query('landscape'), [candidate('sq', sig('square', apart(I, 4)))], 22)).toEqual([{ id: 'sq', distance: 4, variant: 'rot180' }]);
+    });
+
+    it('compares the 90 degree variants with a square candidate too (a square turned by 90 degrees stays square)', () => {
+      expect(gate(query('landscape'), [candidate('sq', sig('square', apart(C, 3)))], 22)).toEqual([{ id: 'sq', distance: 3, variant: 'rot90' }]);
+    });
+
+    it('does not compare the 180 degree variants of a portrait image with a landscape one', () => {
+      expect(gate(query('landscape'), [candidate('t', sig('portrait', apart(I, 3)))], 22)).toEqual([]);
+      expect(gate(query('portrait'), [candidate('w', sig('landscape', apart(J, 3)))], 22)).toEqual([]);
+    });
+
     it('does not rotate when both images have the same orientation', () => {
       expect(gate(query('landscape'), [candidate('w', sig('landscape', apart(C, 3)))], 22)).toEqual([]);
       expect(gate(query('portrait'), [candidate('t', sig('portrait', apart(C, 3)))], 22)).toEqual([]);
-      expect(gate(query('landscape'), [candidate('sq', sig('square', apart(C, 3)))], 22)).toEqual([]);
     });
   });
 });
