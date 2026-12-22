@@ -2,8 +2,8 @@
 node_modules/
 coverage/
 dist/
-.heph/
-test/fixtures/private/
+.heph
+test/fixtures/private
 __pycache__/
 .venv/
 *.pyc
@@ -12,9 +12,10 @@ __pycache__/
 # END heph-generated
 .vitest/
 spike-logs*.jsonl
-spike-images/
+spike-images
 .pytest_cache/
 .env
+.direnv/
 # owner backups of fixtures can hold test/fixtures/private/ files
 *.zip
 *.tar*
