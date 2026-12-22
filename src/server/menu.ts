@@ -1,6 +1,9 @@
 // The mod menus (plan 9): "AWB: status" and "AWB: explain" show facts from Redis in the info form of devvit.json; "AWB: shadow report" asks
 // for the days in a form and shows the report of shadow.ts in the same info form.
 import type { MenuItemRequest, UiResponse } from '@devvit/web/shared';
+import { effectiveRepostMode } from '../core/post';
+import { maxBlockTiles } from '../core/rules/repost';
+import type { Config, RepostConfig } from '../core/types';
 import type { AuditEntry, ItemState, RepostRecord, ShadowEntry } from './store';
 import { isShadow, loadPost, loadPosts, queueStats, readHealth, recentAudit } from './store';
 import { readConfig } from './settings';
@@ -39,6 +42,18 @@ function decisions(label: string, entries: AuditEntry[]): string[] {
   ];
 }
 
+/** The repost lines of "AWB: status" (plan 9): the mode, what each limit allows, and the fetch problems of the week. A post that gave up counts once. */
+function repostStatus(config: Config, { mode, reportOnly, reportAt, removeAt }: RepostConfig, week: AuditEntry[]): string[] {
+  const applies = effectiveRepostMode(config, 'enforce');
+  const gaveUp = new Set(week.filter((e) => e.evt === 'repost-skipped').map((e) => e.postId)).size;
+  const unusable = week.filter((e) => e.evt === 'repost-image-skipped' && !e.reason?.startsWith('no thumbnail for')).length; // that note is about candidates; its image was used
+  return [
+    `Repost check: ${applies}${applies === mode ? '' : ` (set to ${mode}; Mode holds it at ${applies})`}${applies === 'off' ? '' : reportOnly ? '; report only' : applies === 'enforce' ? '; removes at the removal limit' : '; would remove at the removal limit'}`,
+    `Repost limits: report at ${reportAt}% (a changed block of up to ${plural(maxBlockTiles(reportAt), 'tile')} of 64), remove at ${removeAt}% (up to ${plural(maxBlockTiles(removeAt), 'tile')})`,
+    `Repost fetch, 7 days: ${plural(gaveUp, 'post')} gave up the image fetch, ${plural(unusable, 'image')} could not be used`,
+  ];
+}
+
 export async function status(): Promise<UiResponse> {
   const now = Date.now();
   const [{ config }, queue, lastTick, streak, lastError, week] = await Promise.all([
@@ -54,6 +69,7 @@ export async function status(): Promise<UiResponse> {
   const [weekDecisions, weekRules] = decisions('in 7 days', week);
   return info('AWB status', [
     `Mode: ${config.mode}`,
+    ...(config.repost === undefined ? [] : repostStatus(config, config.repost, week)),
     `Last tick: ${lastTick === undefined ? 'never' : `${span(now - Number(lastTick))} ago`}`,
     `Queue: ${queue.size === 0 || queue.oldest === undefined ? 'empty' : `${plural(queue.size, 'item')}; the oldest is ${queue.oldest > now ? `due in ${span(queue.oldest - now)}` : `${span(now - queue.oldest)} late`}`}`,
     `Errors in a row: ${streak ?? 0}`,

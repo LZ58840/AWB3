@@ -472,7 +472,7 @@ export function calibrate(dir: string, opts: { allowShortfall?: boolean; log?: (
   const nearest = (name: string, rotations: boolean) => {
     const cache = rotations ? memo.rotations : memo.flat;
     if (!cache.has(name)) {
-      const query = images.get(name)!.variants!.filter((v) => rotations || !v.name.startsWith('rot'));
+      const query = images.get(name)!.variants!.filter((v) => rotations || !/^rot(90|270)/.test(v.name)); // S9 (g): without the 90/270 variants
       cache.set(name, gate(query, pool.filter((c) => c.id !== name), WIDEST_GATE, TOP));
     }
     return cache.get(name)!;

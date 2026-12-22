@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeGray } from '../../src/core/image/decode';
-import { type Gray, prepare, signature, thumbnail, transform, type Variant, variants } from '../../src/core/image/features';
+import { crop, type Gray, prepare, signature, thumbnail, transform, type Variant, variants } from '../../src/core/image/features';
 import { compare, type Decision, gate, type GateHit } from '../../src/core/image/match';
 import { defaults, fixture } from './helpers';
 
@@ -96,10 +96,21 @@ describe('rotated and mirrored reposts', () => {
     ['rot270', 'rot90'],
     ['rot90-mirror', 'rot90-mirror'], // a reflection: its own inverse
     ['rot270-mirror', 'rot270-mirror'],
+    ['rot180', 'rot180'],
+    ['rot180-mirror', 'rot180-mirror'], // upside down
   ] as [Variant, Variant][])('a picture with the transform %s is found with the variant %s', (applied, undone) => {
     const original = prepare(decodeGray(fixture('base-valley.jpg')));
     const { gate, decision } = cascade(prepare(transform(original, applied)), original);
     expect(gate).toMatchObject({ distance: 0, variant: undone });
+    expect(decision).toMatchObject({ action: 'remove', similarity: 100 });
+  });
+
+  it('a square picture turned by 90 degrees (square against square): match', () => {
+    const valley = prepare(decodeGray(fixture('base-valley.jpg')));
+    const side = Math.min(valley.width, valley.height);
+    const square = crop(valley, 0, 0, side, side);
+    const { gate, decision } = cascade(transform(square, 'rot90'), square);
+    expect(gate).toMatchObject({ distance: 0, variant: 'rot270' });
     expect(decision).toMatchObject({ action: 'remove', similarity: 100 });
   });
 });

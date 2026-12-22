@@ -39,18 +39,21 @@ const orientation = (s: Signature) => Math.sign(s.width - s.height);
 /**
  * Stage 1: the candidates within `maxBits` of the query, nearest first, at most `top`. The query is compared, as
  * identity and mirror, with the candidate's pHash; a portrait query also with the phone windows of a landscape
- * candidate, and the windows of a landscape query with a portrait candidate. The rotated variants are compared only
- * for a portrait image against a landscape one.
+ * candidate, and the windows of a landscape query with a portrait candidate. The 90 degree variants are compared when
+ * the orientations differ or one image is square, the 180 degree variants when they are the same
+ * or one image is square.
  */
 export function gate(query: QueryVariant[], candidates: Iterable<Candidate>, maxBits: number, top = 50): GateHit[] {
   const queryOrientation = orientation(query[0]!.sig); // identity comes first
   const hits: GateHit[] = [];
   for (const c of candidates) {
     const o = orientation(c.sig);
+    const quarterTurns = queryOrientation * o <= 0; // a 90 degree turn swaps portrait and landscape, and keeps a square square
+    const halfTurns = queryOrientation * o >= 0;
     let best: GateHit = { id: c.id, distance: Infinity, variant: 'identity' };
     for (const v of query) {
       const turned = v.name.startsWith('rot');
-      if (turned && queryOrientation * o >= 0) continue;
+      if (turned && !(v.name.startsWith('rot180') ? halfTurns : quarterTurns)) continue;
       let d = hamming(v.sig.phash, c.sig.phash);
       if (!turned && orientation(v.sig) < 0) for (const w of c.sig.windows) d = Math.min(d, hamming(v.sig.phash, w));
       if (!turned && o < 0) for (const w of v.sig.windows) d = Math.min(d, hamming(w, c.sig.phash));

@@ -121,6 +121,19 @@ describe('transform: mirror and 90 degree rotations', () => {
   });
 });
 
+describe('transform: 180 degree rotations', () => {
+  // expected values follow numpy: rot180 = np.rot90(m, 2), rot180-mirror = flipud (upside down)
+  const g = gray(3, 2, [1, 2, 3, 4, 5, 6]);
+  it.each([
+    ['rot180', [6, 5, 4, 3, 2, 1]],
+    ['rot180-mirror', [4, 5, 6, 1, 2, 3]],
+  ] as const)('%s keeps the size', (name, data) => {
+    const t = transform(g, name);
+    expect([t.width, t.height]).toEqual([3, 2]);
+    expect(Array.from(t.data)).toEqual(data);
+  });
+});
+
 describe('windowBoxes: the nine positions of a full-height 9:16 and 9:19.5 window', () => {
   it('lists 18 boxes for a 640x360 image (computed by hand: x = floor((width - w) * i / 8))', () => {
     // w = floor(360 * 9 / 16) = 202 and floor(360 * 9 / 19.5) = 166
@@ -289,18 +302,30 @@ describe('signature and thumbnail encoding', () => {
 });
 
 describe('variants: the query signatures for the gate', () => {
-  it('lists identity, mirror and the four rotations, in this order', () => {
-    expect(variants(textured(64, 36)).map((v) => v.name)).toEqual(['identity', 'mirror', 'rot90', 'rot90-mirror', 'rot270', 'rot270-mirror']);
+  it('lists identity, mirror, the four 90 degree rotations and the two 180 degree ones, in this order', () => {
+    expect(variants(textured(64, 36)).map((v) => v.name)).toEqual(['identity', 'mirror', 'rot90', 'rot90-mirror', 'rot270', 'rot270-mirror', 'rot180', 'rot180-mirror']);
   });
 
   it('takes identity and mirror with their windows, and the rotations with the pHash only', () => {
     const g = textured(640, 360);
-    const [identity, mirror, ...rotations] = variants(g);
+    const [identity, mirror, ...turned] = variants(g);
+    const rotations = turned.slice(0, 4);
     expect(identity!.sig).toEqual(signature(g));
     expect(mirror!.sig).toEqual(signature(transform(g, 'mirror')));
     expect(mirror!.sig.windows).toHaveLength(18);
     for (const r of rotations) {
       expect([r.sig.width, r.sig.height]).toEqual([360, 640]); // a landscape image turned by 90 degrees is portrait
+      expect(r.sig.windows).toHaveLength(0);
+      expect(r.sig.phash).toEqual(phash(transform(g, r.name)));
+    }
+  });
+
+  it('takes the 180 degree rotations with the pHash only; they keep the orientation', () => {
+    const g = textured(640, 360);
+    const halfTurns = variants(g).slice(6);
+    expect(halfTurns.map((r) => r.name)).toEqual(['rot180', 'rot180-mirror']);
+    for (const r of halfTurns) {
+      expect([r.sig.width, r.sig.height]).toEqual([640, 360]);
       expect(r.sig.windows).toHaveLength(0);
       expect(r.sig.phash).toEqual(phash(transform(g, r.name)));
     }

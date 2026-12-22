@@ -70,11 +70,11 @@ vitest(
     flags = "--passWithNoTests",
 )
 
-# The S2/S3 playtest app (spikes/s2s3) and its tests. The S8 test reads the workflow of S8.
+# The S2/S3 playtest app (spikes/s2s3) and its tests. The S8 test reads the workflow of S8. The S4 probe runs the image decoder of the app.
 vitest(
     "test_spikes",
     tests = [glob("test/spikes/**"), file(".github/workflows/s8-canary.yml")],
-    srcs = [glob("spikes/**", exclude = ["spikes/**/dist/**", "spikes/**/spike-logs*", "spikes/**/spike-images/**"])],
+    srcs = [glob("spikes/**", exclude = ["spikes/**/dist/**", "spikes/**/spike-logs*", "spikes/**/spike-images/**"]), glob("src/core/image/**")],
     flags = "test/spikes",
 )
 

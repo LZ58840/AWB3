@@ -1,11 +1,12 @@
-// Plan 9, 5.5 and 7.4 (3.1): what the mods and the operator see of the repost check. "AWB: explain" shows the numbers of a match; each `rp:` and
-// `del:` item writes one log line; every key of the repost index has its TTL and no value holds a title, a body or a URL; the 3.1 manifest of the
-// tests is a valid Devvit manifest.
+// Plan 9, 5.5 and 7.4 (3.1): what the mods and the operator see of the repost check. "AWB: explain" shows the numbers of a match; "AWB: status" shows
+// the repost mode, the limits and the fetch problems; each `rp:` and `del:` item writes one log line; every key of the repost index has its TTL and no
+// value holds a title, a body or a URL; the 3.1 manifest of the tests is a valid Devvit manifest.
 import { parseAppConfigJson } from '@devvit/shared-types/schemas/config-file.v1.js';
+import { redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import devvit from '../../devvit.json';
 import { manifest31, REPOST_HTTP, REPOST_SETTINGS, REPOST_TRIGGERS } from '../sim/manifest31';
-import { createSim } from '../sim/sim';
+import { createSim, type Sim } from '../sim/sim';
 import { app } from '../../src/server/app';
 import { infoText, recordOf, SUB, test } from './helpers';
 import { image, queued, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
@@ -21,7 +22,7 @@ test('the 3.1 manifest (devvit.json and the additions of the tests) is valid for
     false,
   );
   expect(config.permissions.http).toEqual({ enable: true, domains: ['i.redd.it', 'preview.redd.it'] });
-  // The tests of the repost flows use a copy of devvit.json: the root manifest, which 3.0.2 publishes, has none of the 3.1 additions.
+  // The tests of the repost flows use a copy of devvit.json: the root manifest, which 3.0.3 publishes, has none of the 3.1 additions.
   expect(Object.keys(devvit.triggers)).toEqual(['onPostSubmit', 'onPostFlairUpdate']);
   expect(Object.keys(devvit.settings.subreddit)).not.toContain('repostMode');
   const sim = createSim(app, fx, { manifest: manifest31 });
@@ -70,6 +71,67 @@ test('AWB: explain says what an item that only stored, or gave up, did', async (
     expect.stringMatching(/^rp: .*3 fetch errors; error: HTTP 404$/),
     'Repost: repost-skipped; 0 images checked',
   ]);
+});
+
+const statusLines = async (sim: Sim) => infoText(await sim.menu('AWB: status')).split('\n');
+
+test('AWB: status shows, after the mode, the repost mode, the largest block that each limit allows, and the fetch problems', async (fx) => {
+  const { sim } = repostSim(fx);
+  expect((await statusLines(sim)).slice(0, 4)).toEqual([
+    'Mode: enforce',
+    'Repost check: enforce; report only',
+    'Repost limits: report at 94% (a changed block of up to 3 tiles of 64), remove at 98% (up to 1 tile)',
+    'Repost fetch, 7 days: 0 posts gave up the image fetch, 0 images could not be used',
+  ]);
+});
+
+test('AWB: status follows the repost settings: dry run, removal on, limits of 90 and 100, and limits that are exact steps of 1.5625', async (fx) => {
+  const { sim, inst } = repostSim(fx, { repostMode: 'dry-run', repostReportOnly: false, repostReportAt: 90, repostRemoveAt: 100 });
+  expect((await statusLines(sim)).slice(1, 3)).toEqual([
+    'Repost check: dry-run; would remove at the removal limit',
+    'Repost limits: report at 90% (a changed block of up to 6 tiles of 64), remove at 100% (up to 0 tiles)',
+  ]);
+  inst.set({ repostReportAt: 93.75, repostRemoveAt: 98.4375 }); // a block of 4 tiles is 93.75% similar and a block of 1 tile 98.4375%: a limit at the step allows it
+  expect((await statusLines(sim))[2]).toBe('Repost limits: report at 93.75% (a changed block of up to 4 tiles of 64), remove at 98.4375% (up to 1 tile)');
+});
+
+test('AWB: status shows the repost mode that applies: Mode holds it at dry-run or off', async (fx) => {
+  const { sim, inst } = repostSim(fx, { mode: 'dry-run', repostMode: 'enforce' });
+  expect((await statusLines(sim))[1]).toBe('Repost check: dry-run (set to enforce; Mode holds it at dry-run); report only');
+  inst.set({ mode: 'off' });
+  expect((await statusLines(sim))[1]).toBe('Repost check: off (set to enforce; Mode holds it at off)');
+});
+
+test('AWB: status counts the posts that gave up the image fetch and the images that could not be used, in the last 7 days', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined); // a fetch error is logged as an error
+  const { sim, cdn } = repostSim(fx);
+  const failing = await sim.submit({ images: [VALLEY] });
+  cdn.fail(failing.gallery[0]!.url, 'notFound');
+  await sim.submit({ images: [image('t3-phone.jpg'), { ...VALLEY, bytes: VALLEY.bytes.slice(0, 3000) }] }); // another shape than the post says; an image that cannot be decoded
+  await sim.advance('6m');
+  expect((await statusLines(sim))[3]).toBe('Repost fetch, 7 days: 1 post gave up the image fetch, 2 images could not be used');
+  await sim.advance('8d', { only: [] });
+  expect((await statusLines(sim))[3]).toBe('Repost fetch, 7 days: 0 posts gave up the image fetch, 0 images could not be used');
+});
+
+test('AWB: status counts a post once, also when the audit has its give-up of the fetch twice', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { sim, cdn } = repostSim(fx);
+  const post = await sim.submit({ images: [VALLEY] });
+  cdn.fail(post.gallery[0]!.url, 'notFound');
+  await sim.advance('3m');
+  const [entry] = (await sim.audit()).filter((e) => (e as { evt: string }).evt === 'repost-skipped') as { at: number }[];
+  await redis.zAdd('audit:2026-12-08', { member: JSON.stringify({ ...entry, at: entry!.at + 1 }), score: entry!.at + 1 });
+  expect((await statusLines(sim))[3]).toBe('Repost fetch, 7 days: 1 post gave up the image fetch, 0 images could not be used');
+});
+
+test('AWB: status does not count a "no thumbnail for N candidates" note as an image that could not be used (that image was used)', async (fx) => {
+  const { sim } = repostSim(fx);
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('3m');
+  const at = Date.parse('2026-12-08T12:00:00Z');
+  await redis.zAdd('audit:2026-12-08', { member: JSON.stringify({ at, evt: 'repost-image-skipped', postId: 't3_x', reason: 'no thumbnail for 2 candidates, image #1' }), score: at });
+  expect((await statusLines(sim))[3]).toBe('Repost fetch, 7 days: 0 posts gave up the image fetch, 0 images could not be used');
 });
 
 /** The JSON lines that the app wrote to the console. */
