@@ -242,7 +242,8 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
 
   const source = await loadSource(post);
   const images = imagesOf(post, source);
-  const searched = eligible && !post.approved;
+  const skipFlair = cfg.flairRules.get(post.flair?.text ?? '') === 'skip'; // set after `new:` passed the post: it is stored, and nothing more
+  const searched = eligible && !post.approved && !skipFlair;
   const image = images[progress.next];
   if (!image) return conclude(run, post, images, mode, searched);
   progress.searched ??= eligible;

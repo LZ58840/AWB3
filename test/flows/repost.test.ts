@@ -302,6 +302,22 @@ test('an approved post and a post of a skip flair are stored but not searched', 
   }
 });
 
+for (const repostReportOnly of [true, false]) {
+  test(`a post that gets a skip flair while its repost check waits is stored, and not ${repostReportOnly ? 'reported' : 'removed'}`, async (fx) => {
+    const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal', repostReportOnly });
+    await sim.submit({ images: [VALLEY] });
+    await sim.advance('2m');
+    const again = await sim.submit({ images: [VALLEY_AGAIN], flair: 'Desktop' });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('fetch failed')); // `new:` passes the post; the first fetch of `rp:` fails
+    await sim.runJob('tick');
+    expect((await recordOf(sim, again.id))?.items.rp).toMatchObject({ fetchErrors: 1 });
+    await sim.setFlair(again.id, 'Free');
+    await sim.advance('3m');
+    expect(sim.actions(again.id)).toEqual([]);
+    expect(await recordOf(sim, again.id)).toMatchObject({ status: 'done', repost: { status: 'indexed', next: 1 } });
+  });
+}
+
 test('mode off stops the repost flow too: no rp: item, no fetch, nothing stored; and the posts of the off time are not checked later (D6)', async (fx) => {
   const { sim, cdn, inst } = repostSim(fx, { mode: 'off' });
   const post = await sim.submit({ images: [VALLEY] });
