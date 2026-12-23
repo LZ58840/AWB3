@@ -88,6 +88,8 @@ async function runItem(item: Item, cfg: Config, appUser: string, tick: Tick): Pr
     const flow = item.kind === 'rp' ? moderateRepost : item.kind === 'del' ? forgetPost : moderate;
     const { retryAt } = await flow({ item, cfg, appUserId: appUser, startedAt, rec, state, save, tick });
     state.open = false;
+    // A flair change can queue a skipped post again: it starts with new counters. Not while the item waits: the status is then still that of the earlier run.
+    if (item.kind === 'new' && retryAt === undefined && rec.status.startsWith('skipped:')) Object.assign(state, { errors: 0, kills: 0, mediaWaits: 0, mediaExtended: undefined });
     await (temporary ? dropPost(item.postId) : save());
     await release(item, leased, retryAt);
     return true;
@@ -160,8 +162,7 @@ export async function sweep(): Promise<void> {
     reddit.getModQueue({ subreddit, type: 'post', limit: 100 }).all(),
   ]);
   const posts = [...new Map([...fresh, ...held].map((post) => [post.id, post])).values()]
-    .filter((post) => Date.now() - post.createdAt.getTime() < FRESH_MS)
-    .map((post) => ({ id: post.id, createdAt: post.createdAt.getTime() }));
+    .filter((post) => Date.now() - post.createdAt.getTime() < FRESH_MS);
   if (posts.length > 0) await enqueueUnknown(posts);
 }
 

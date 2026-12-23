@@ -42,15 +42,18 @@ function decisions(label: string, entries: AuditEntry[]): string[] {
   ];
 }
 
-/** The repost lines of "AWB: status" (plan 9): the mode, what each limit allows, and the fetch problems of the week. A post that gave up counts once. */
+/** The repost lines of "AWB: status" (plan 9): the mode, what each limit allows, and the fetch problems and the results of the week. A post counts once, with its last result. */
 function repostStatus(config: Config, { mode, reportOnly, reportAt, removeAt }: RepostConfig, week: AuditEntry[]): string[] {
   const applies = effectiveRepostMode(config, 'enforce');
   const gaveUp = new Set(week.filter((e) => e.evt === 'repost-skipped').map((e) => e.postId)).size;
   const unusable = week.filter((e) => e.evt === 'repost-image-skipped' && !e.reason?.startsWith('no thumbnail for')).length; // that note is about candidates; its image was used
+  const results = [...new Map(week.filter((e) => e.evt === 'repost').map((e) => [e.postId, e.action])).values()]; // oldest first: the last entry wins
+  const count = (action: AuditEntry['action']) => results.filter((a) => a === action).length;
   return [
     `Repost check: ${applies}${applies === mode ? '' : ` (set to ${mode}; Mode holds it at ${applies})`}${applies === 'off' ? '' : reportOnly ? '; report only' : applies === 'enforce' ? '; removes at the removal limit' : '; would remove at the removal limit'}`,
     `Repost limits: report at ${reportAt}% (a changed block of up to ${plural(maxBlockTiles(reportAt), 'tile')} of 64), remove at ${removeAt}% (up to ${plural(maxBlockTiles(removeAt), 'tile')})`,
     `Repost fetch, 7 days: ${plural(gaveUp, 'post')} gave up the image fetch, ${plural(unusable, 'image')} could not be used`,
+    `Repost results, 7 days (posts): ${count('report')} reported, ${count('remove')} removed, ${count('would-report')} would report, ${count('would-remove')} would remove`,
   ];
 }
 

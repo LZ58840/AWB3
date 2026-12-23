@@ -31,12 +31,13 @@ export async function nextDue(now: number, except?: Kind): Promise<Item | undefi
 }
 
 /** The sweep: adds `new:` for each post that has no record and does not wait in the queue yet. */
-export async function enqueueUnknown(posts: { id: string; createdAt: number }[]): Promise<number> {
+export async function enqueueUnknown(posts: { id: string }[]): Promise<number> {
   const [records, waiting] = await Promise.all([redis.mGet(posts.map(({ id }) => `post:${id}`)), redis.zRange(DUE, 0, -1, { by: 'rank' })]);
   const queued = new Set(waiting.map(({ member }) => member));
+  const now = Date.now(); // the queue time (by its post time, an old post would look late at once); one score for all: equal scores sort by member, so older posts go first
   const members = posts
     .filter(({ id }, i) => records[i] === null && !queued.has(`new:${id}`))
-    .map(({ id, createdAt }) => ({ member: `new:${id}`, score: createdAt }));
+    .map(({ id }) => ({ member: `new:${id}`, score: now }));
   if (members.length > 0) await redis.zAdd(DUE, ...members);
   return members.length;
 }

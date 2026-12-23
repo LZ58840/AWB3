@@ -5,7 +5,7 @@ import type { T1, T3 } from '@devvit/web/shared';
 import { NUMBER_SETTINGS } from '../core/config';
 import { evaluateQuick, skipReason, type SkipInput } from '../core/evaluate';
 import { renderComment } from '../core/messages';
-import { effectiveMode, effectiveRepostMode, isAlive, isDeleted, isRemoved, postImages, singleImageUrl, skipsAsRemoved, type ImageSource } from '../core/post';
+import { effectiveMode, effectiveRepostMode, IMAGE_POST_URL, isAlive, isDeleted, isRemoved, postImages, singleImageUrl, skipsAsRemoved, type ImageSource } from '../core/post';
 import { checkSource } from '../core/rules/sourceComment';
 import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
 import { alert, reasonOf } from './alert';
@@ -106,7 +106,7 @@ async function rateCandidates(post: Post, hours: number): Promise<RateCandidate[
 function hasPendingImages(post: Post, parent: Post | undefined, images: PostImage[]): boolean {
   // S2 (2026-11-15): an 8K PNG had, for some minutes, no gallery entry (single image) or entries with status 0 and no URL (gallery).
   const source = post.crosspostParentId ? parent : post;
-  if (source && IMAGE_POST.test(source.url) && !NOT_PNG_OR_JPG.test(source.url) && (source.gallery.length === 0 || source.gallery.some((g) => g.status !== 1))) return true;
+  if (source && IMAGE_POST_URL.test(source.url) && !NOT_PNG_OR_JPG.test(source.url) && (source.gallery.length === 0 || source.gallery.some((g) => g.status !== 1))) return true;
   const asValid = (p: Post): ImageSource => ({ url: p.url, crosspostParentId: p.crosspostParentId, gallery: p.gallery.map((g) => ({ ...g, status: 1 })) });
   return postImages(asValid(post), parent && asValid(parent)).length > images.length;
 }
@@ -228,8 +228,7 @@ export async function completeRemoval(run: Pick<Run, 'item' | 'cfg' | 'rec' | 's
   }
 }
 
-// The post URL of images and galleries of Reddit, as src/core/post.ts reads it (the pattern is private there), and the types that the rules do not read.
-const IMAGE_POST = /^https?:\/\/(?:(?:i|preview)\.redd\.it|(?:www\.)?reddit\.com\/gallery)\//;
+// The types that the rules do not read.
 const NOT_PNG_OR_JPG = /\.(?:gif|gifv|webp|mp4)(?:[?#]|$)/i;
 
 /**
@@ -238,7 +237,7 @@ const NOT_PNG_OR_JPG = /\.(?:gif|gifv|webp|mp4)(?:[?#]|$)/i;
  * call). A crosspost has the images of its parent. Without the setting `cfg.repost` is undefined and nothing is queued.
  */
 const queueRepost = async (cfg: Config, post: Post): Promise<void> => {
-  if (cfg.repost && (post.crosspostParentId || IMAGE_POST.test(post.url))) await enqueue({ kind: 'rp', postId: post.id }, Date.now());
+  if (cfg.repost && (post.crosspostParentId || IMAGE_POST_URL.test(post.url))) await enqueue({ kind: 'rp', postId: post.id }, Date.now());
 };
 
 /** A skip reason that a mod, the author or the platform gives. Another reason is a setting, and a removal that was begun does not ask the settings again. */
@@ -310,7 +309,7 @@ async function moderateNew(run: Run): Promise<Outcome> {
       return { retryAt: Date.now() + MEDIA_EXTRA_MS };
     }
   }
-  if (!reason && (pending || images.length === 0) && source && IMAGE_POST.test(source.url) && !NOT_PNG_OR_JPG.test(source.url)) {
+  if (!reason && (pending || images.length === 0) && source && IMAGE_POST_URL.test(source.url) && !NOT_PNG_OR_JPG.test(source.url)) {
     await alert(
       `no-images ${post.id}`, // one alert for each post: nobody else checks it
       `AWB did not get the size of every image of an image post: ${post.id}. An image without a size passes the image rules. Check the post by hand. ` +
@@ -341,7 +340,10 @@ async function moderateSrc(run: Run): Promise<Outcome> {
   if (state.action !== undefined) return {}; // a second run (the release of the first failed) adds no second decision
   const mode = effectiveMode(cfg, rec.firstMode);
   const post = await getPost(item.postId);
-  if (post) removedBefore(run, post);
+  if (post) {
+    removedBefore(run, post);
+    await recoverComment(run, post); // before `began`: a kill can lose the id of a public comment, and its removal must still be finished
+  }
   const began = state.commentId !== undefined; // a removal that an earlier attempt began is finished, whatever the mode and the settings are now
   const stop = !post ? 'deleted'
     : post.approved ? 'approved'
@@ -350,6 +352,7 @@ async function moderateSrc(run: Run): Promise<Outcome> {
     : began ? undefined
     : mode === 'off' ? 'mode-off'
     : !cfg.sourceComment ? 'rule-off'
+    : cfg.flairRules.get(post.flair?.text ?? '') === 'skip' ? 'flair-skip'
     : undefined;
   if (stop || !post) {
     await record(run, { evt: 'skip', reason: stop });
