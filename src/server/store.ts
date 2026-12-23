@@ -172,6 +172,8 @@ export interface ItemState {
   removed?: boolean;
   /** The one extra wait after `media-timeout` (10 minutes) has been given. */
   mediaExtended?: boolean;
+  /** `src:` only: a skip flair ended the check. A flair change starts it again. */
+  flairSkipped?: boolean;
 }
 export const newItemState = (): ItemState => ({ open: false, leases: 0, kills: 0, errors: 0, mediaWaits: 0 });
 

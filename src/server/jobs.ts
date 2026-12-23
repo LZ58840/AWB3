@@ -90,8 +90,8 @@ async function runItem(item: Item, cfg: Config, appUser: string, tick: Tick): Pr
     const flow = item.kind === 'rp' ? moderateRepost : item.kind === 'del' ? forgetPost : moderate;
     const { retryAt } = await flow({ item, cfg, appUserId: appUser, startedAt, rec, state, save, tick });
     state.open = false;
-    // A flair change can queue a skipped post again, and its repost check: both start with new counters. Not while the item waits: the status is then still that of the earlier run.
-    const again = item.kind === 'new' ? rec.status.startsWith('skipped:') : item.kind === 'rp' && rec.repost?.status === 'indexed';
+    // A flair change can queue a skipped post again, and its repost and source checks: each starts with new counters. Not while the item waits: the status is then still that of the earlier run.
+    const again = item.kind === 'new' ? rec.status.startsWith('skipped:') : item.kind === 'rp' ? rec.repost?.status === 'indexed' : state.flairSkipped;
     if (again && retryAt === undefined) Object.assign(state, { errors: 0, kills: 0, mediaWaits: 0, mediaExtended: undefined });
     await (temporary ? dropPost(item.postId) : save());
     await release(item, leased, retryAt);

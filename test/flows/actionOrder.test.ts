@@ -110,6 +110,17 @@ test('src: a removal that is killed in the comment call, then a mod removes the 
   expect(await skips(sim, 'src')).toEqual(['flair-skip']);
 });
 
+test('src: a removal that is killed in the comment call, then a mod removes the comment as spam and sets a skip flair: the post stays', async (fx) => {
+  const { sim, inst, post } = await killedRemoval(fx, 'src', 'comment');
+  const [comment] = await reddit.getComments({ postId: post.id }).all();
+  Object.assign(sim.world.comments.get(comment!.id)!, { removed: false, spam: true }); // Reddit marks a post like this (world.ts); for a comment it is not measured
+  inst.set({ flairRules: 'Free: skip' });
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('3m');
+  expect(types(sim.actions(post.id))).toEqual(['comment']);
+  expect(await skips(sim, 'src')).toEqual(['flair-skip']);
+});
+
 test('a removal of new: that began and stops for an approval queues no rp: item', async (fx) => {
   const { sim, post } = await killedRemoval(fx, 'new', 'distinguish');
   await sim.approve(post.id);

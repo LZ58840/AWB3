@@ -103,6 +103,28 @@ test('a repost check that only stored the post ends its count of errors: after a
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', repost: { status: 'done' }, items: { rp: { errors: 1 } } });
 });
 
+test('a source check that stopped for a skip flair ends its count of errors: after a flair change it starts with new counters', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', sourceComment: true, sourceHours: 1, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('59m');
+  await sim.setFlair(post.id, 'Free');
+  const failRead = (times: number) => {
+    const spy = vi.spyOn(reddit, 'getPostById');
+    for (let i = 0; i < times; i++) spy.mockRejectedValueOnce(new Error('HTTP 503'));
+  };
+  failRead(2);
+  await sim.advance('20m');
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'skip', reason: 'flair-skip' }));
+
+  await sim.setFlair(post.id, 'Desktop');
+  failRead(1);
+  await sim.advance('3m');
+  expect(sim.actions(post.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'lock', 'remove']);
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { src: { errors: 1 } } });
+});
+
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const sim = createSim(app, fx);

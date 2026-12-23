@@ -28,7 +28,7 @@ export function resume({ state }: Run, post: Post): boolean {
 export async function findLostComment({ rec, state, appUserId, save }: Run, post: Post): Promise<boolean> {
   if (state.replyingAt !== undefined && state.commentId === undefined) {
     const comments = await reddit.getComments({ postId: post.id, depth: 1, sort: 'new', limit: 100 }).all();
-    const found = comments.find((c) => c.authorId === appUserId && !c.removed && !Object.values(rec.items).some(({ commentId }) => commentId === c.id));
+    const found = comments.find((c) => c.authorId === appUserId && !c.removed && !c.spam && !Object.values(rec.items).some(({ commentId }) => commentId === c.id));
     if (found) {
       state.commentId = found.id;
       await save();

@@ -175,6 +175,7 @@ async function moderateSrc(run: Run): Promise<Outcome> {
   // Before the stop check: a kill can lose the id of a public comment. A removal that began is finished, whatever the mode and the settings are now.
   const began = await findLostComment(run, post);
   const reason = stopReason('src', { cfg, mode, post: skipInput(post), appUserId, removedByApp, factsOnly: began });
+  state.flairSkipped = reason === 'flair-skip';
   if (reason) {
     await record(run, { evt: 'skip', reason });
     return {};

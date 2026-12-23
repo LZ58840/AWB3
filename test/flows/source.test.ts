@@ -133,6 +133,30 @@ test('no action at the deadline when the flair is a skip flair then; a removal t
   ]);
 });
 
+test('a skip flair at the deadline that goes away later: the source is checked then, but not of a post whose deadline passed in mode Off', async (fx) => {
+  const sim = createSim(app, fx);
+  const inst = sim.install(SUB, { ...source, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const missing = await sim.submit({ flair: 'Desktop' });
+  const given = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('30m');
+  const off = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('5m');
+  for (const { id } of [missing, given]) await sim.setFlair(id, 'Free');
+  await sim.advance('30m');
+  inst.set({ mode: 'off' });
+  await sim.advance('30m');
+  inst.set({ mode: 'enforce' });
+  await sim.comment(given.id, given.author, 'Source: https://example.com/art');
+  for (const { id } of [missing, given, off]) {
+    expect(sim.actions(id)).toEqual([]);
+    await sim.setFlair(id, 'Desktop');
+  }
+  await sim.advance('2m');
+  expect(sim.actions(missing.id)).toEqual(REMOVAL(A4));
+  for (const { id } of [given, off]) expect(sim.actions(id)).toEqual([]);
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: given.id, kind: 'src', evt: 'decision', action: 'none' }));
+});
+
 test('dry-run: the deadline gives a would-remove entry and no call', async (fx) => {
   const sim = createSim(app, fx);
   sim.install(SUB, { ...source, mode: 'dry-run' });
