@@ -3,9 +3,9 @@ import { context, reddit } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
 import type { T1, T3 } from '@devvit/web/shared';
 import { NUMBER_SETTINGS } from '../core/config';
-import { evaluateQuick, skipReason, type SkipInput } from '../core/evaluate';
+import { evaluateQuick, stopReason, type SkipInput } from '../core/evaluate';
 import { renderComment } from '../core/messages';
-import { effectiveMode, effectiveRepostMode, IMAGE_POST_URL, isAlive, isDeleted, isRemoved, postImages, singleImageUrl, skipsAsRemoved, type ImageSource } from '../core/post';
+import { effectiveMode, effectiveRepostMode, IMAGE_POST_URL, isAlive, isRemoved, postImages, singleImageUrl, type ImageSource } from '../core/post';
 import { checkSource } from '../core/rules/sourceComment';
 import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
 import { alert, reasonOf } from './alert';
@@ -111,7 +111,7 @@ function hasPendingImages(post: Post, parent: Post | undefined, images: PostImag
   return postImages(asValid(post), parent && asValid(parent)).length > images.length;
 }
 
-const skipInput = (post: Post): SkipInput => ({
+export const skipInput = (post: Post): SkipInput => ({
   removed: post.removed,
   spam: post.spam,
   approved: post.approved,
@@ -218,6 +218,7 @@ export async function completeRemoval(run: Pick<Run, 'item' | 'cfg' | 'rec' | 's
       return;
     }
     const post = await getPost(item.postId);
+    // Not `stopReason`: nothing comes after this try, so it also leaves alone a post that AutoModerator holds, and any removal, whatever the mode is.
     if (!post || post.approved || !isAlive(post)) return;
     await post.remove(false);
     state.removed = true;
@@ -240,14 +241,12 @@ const queueRepost = async (cfg: Config, post: Post): Promise<void> => {
   if (cfg.repost && (post.crosspostParentId || IMAGE_POST_URL.test(post.url))) await enqueue({ kind: 'rp', postId: post.id }, Date.now());
 };
 
-/** A skip reason that a mod, the author or the platform gives. Another reason is a setting, and a removal that was begun does not ask the settings again. */
-const CLOSED = ['approved', 'removed', 'deleted'];
-
 /** A removal that an earlier attempt began is finished, unless the post is closed since (approved, deleted, or removed by someone else). */
 async function finishRemoval(run: Run, post: Post, mode: Mode): Promise<Outcome> {
   const { cfg, appUserId, rec, state } = run;
-  const reason = skipReason(cfg, rec.firstMode, skipInput(post), appUserId);
-  if (reason && CLOSED.includes(reason) && !state.removed) {
+  // A removal that is done asks for nothing, also not for an approval (`src:` does ask): only its audit entry is left to write.
+  const reason = state.removed ? undefined : stopReason('new', { cfg, mode, post: skipInput(post), appUserId, removedByApp: false, factsOnly: true });
+  if (reason) {
     rec.status = `skipped:${reason}`;
     await record(run, { evt: 'skip', reason });
     return {};
@@ -272,7 +271,8 @@ async function moderateNew(run: Run): Promise<Outcome> {
   rec.createdAt = post.createdAt.getTime();
   removedBefore(run, post);
   if (state.commentId !== undefined) return finishRemoval(run, post, mode);
-  if (mode === 'off') {
+  const reason = stopReason('new', { cfg, mode, post: skipInput(post), appUserId, removedByApp: false, factsOnly: false });
+  if (reason === 'mode-off') {
     // "Off: the app does nothing" (TERMS): no data about the post or its author, no audit entry, no log line, no wait for its images, and no repost
     // item (the owner, 2026-11-22: Off means off). The post record keeps the status, so that the sweep does not queue the post again and a later
     // switch to enforce does not check it (D6).
@@ -284,7 +284,6 @@ async function moderateNew(run: Run): Promise<Outcome> {
   if (post.authorId) await recordRate(post.authorId, post.id, rec.createdAt, (cfg.rateLimit?.hours ?? NUMBER_SETTINGS.rateLimitHours.def) * HOUR);
   const parent = post.crosspostParentId ? await getPost(post.crosspostParentId) : undefined;
   const source = post.crosspostParentId ? parent : post;
-  const reason = skipReason(cfg, rec.firstMode, skipInput(post), appUserId);
   let images = postImages(post, parent);
   let pending = hasPendingImages(post, parent, images);
   // For a single NSFW image, Reddit gave no size, also days later (status FAILED, 0x0; seen 2026-12-08): the file has it.
@@ -336,7 +335,7 @@ async function moderateNew(run: Run): Promise<Outcome> {
 
 /** The `src:` flow at the deadline of the source rule (plan 5.4). It decides once. */
 async function moderateSrc(run: Run): Promise<Outcome> {
-  const { item, cfg, rec, state } = run;
+  const { item, cfg, appUserId, rec, state } = run;
   if (state.action !== undefined) return {}; // a second run (the release of the first failed) adds no second decision
   const mode = effectiveMode(cfg, rec.firstMode);
   const post = await getPost(item.postId);
@@ -345,15 +344,7 @@ async function moderateSrc(run: Run): Promise<Outcome> {
     await recoverComment(run, post); // before `began`: a kill can lose the id of a public comment, and its removal must still be finished
   }
   const began = state.commentId !== undefined; // a removal that an earlier attempt began is finished, whatever the mode and the settings are now
-  const stop = !post ? 'deleted'
-    : post.approved ? 'approved'
-    : skipsAsRemoved(post, mode) && !state.removed ? 'removed'
-    : isDeleted(post) ? 'deleted'
-    : began ? undefined
-    : mode === 'off' ? 'mode-off'
-    : !cfg.sourceComment ? 'rule-off'
-    : cfg.flairRules.get(post.flair?.text ?? '') === 'skip' ? 'flair-skip'
-    : undefined;
+  const stop = post ? stopReason('src', { cfg, mode, post: skipInput(post), appUserId, removedByApp: !!state.removed, factsOnly: began }) : 'deleted';
   if (stop || !post) {
     await record(run, { evt: 'skip', reason: stop });
     return {};

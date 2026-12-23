@@ -3,17 +3,18 @@
 import { reddit } from '@devvit/web/server';
 import type { Post } from '@devvit/web/server';
 import type { T1 } from '@devvit/web/shared';
+import { stopReason } from '../core/evaluate';
 import { decodeGray, ImageRejected, MAX_BYTES, readHeader } from '../core/image/decode';
 import { type Gray, prepare, type QueryVariant, rendition, thumbnail, variants } from '../core/image/features';
 import { compare, gate } from '../core/image/match';
 import { REPORT_REASON } from '../core/messages';
-import { isAlive, isDeleted, postImages, singleImageUrl, skipsAsRemoved } from '../core/post';
+import { isAlive, isDeleted, postImages, singleImageUrl } from '../core/post';
 import { addMonths } from '../core/retention';
 import { repostAction } from '../core/rules/repost';
 import type { Failure, Mode, PostImage, RepostMatch } from '../core/types';
 import { reasonOf } from './alert';
 import { fetchReason, openImage } from './fetch';
-import { getPost, inBatches, logLine, MEDIA_WAITS, modeOf, record, recoverComment, remove, removedBefore, stickyComment, type Outcome, type Run } from './moderate';
+import { getPost, inBatches, logLine, MEDIA_WAITS, modeOf, record, recoverComment, remove, removedBefore, skipInput, stickyComment, type Outcome, type Run } from './moderate';
 import { repostMonths } from './settings';
 import {
   countError, dropSignatures, enqueue, findSignatures, goneKind, markGone, putSignature, readThumbnails, writeLastError, type RepostMatchRecord, type RepostRecord,
@@ -229,7 +230,7 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, s
  * stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for an action that began: that one is finished.
  */
 export async function moderateRepost(run: Run): Promise<Outcome> {
-  const { item, cfg, rec, state } = run;
+  const { item, cfg, appUserId, rec, state } = run;
   const mode = modeOf(cfg, rec, 'rp');
   const eligible = rec.status === 'done' && !rec.items.new?.rules?.length;
   const earlier = rec.repost;
@@ -251,13 +252,15 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
 
   if ((await goneKind(item.postId)) === 'user') return stop('skipped:deleted');
   const post = await getPost(item.postId);
-  if (post) removedBefore(run, post);
-  if (!post || isDeleted(post)) return stop('skipped:deleted');
-  if (skipsAsRemoved(post, mode) && !state.removed) return stop('skipped:removed');
+  if (!post) return stop('skipped:deleted');
+  removedBefore(run, post);
+  const asked = { cfg, mode, post: skipInput(post), appUserId, removedByApp: !!state.removed };
+  const fact = stopReason('rp', { ...asked, factsOnly: true }); // before the search for a lost comment: a closed post needs none
+  if (fact) return stop(`skipped:${fact}`);
   await recoverComment(run, post);
   if (state.commentId !== undefined) return finishBegun(run, post);
-  if (!cfg.repost) return stop('skipped:repost-off');
-  if (mode === 'off') return stop('skipped:mode-off');
+  const reason = stopReason('rp', { ...asked, factsOnly: false });
+  if (reason) return stop(`skipped:${reason}`);
 
   const source = await sourceOf(post);
   const images = imagesOf(post, source);
@@ -323,7 +326,7 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   const created = { id: post.id, createdAt: post.createdAt.getTime() };
   const { matches, skipped } = searched ? await search(run, created, image, query, small) : { matches: [], skipped: 0 };
   if (skipped > 0) await record(run, { evt: 'repost-image-skipped', reason: `no thumbnail for ${skipped} candidate${skipped === 1 ? '' : 's'}, image #${image.n}` });
-  await putSignature(created, { n: image.n, last: images.at(-1)!.n, sig: query[0]!.sig, thumbnail: small }, cfg.repost.months);
+  await putSignature(created, { n: image.n, last: images.at(-1)!.n, sig: query[0]!.sig, thumbnail: small }, cfg.repost!.months);
   return done(matches);
 }
 

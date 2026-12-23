@@ -1,4 +1,4 @@
-import { effectiveMode, isDeleted, skipsAsRemoved } from './post';
+import { isDeleted, skipsAsRemoved } from './post';
 import { checkAspect } from './rules/aspectRatio';
 import { checkFlair } from './rules/flair';
 import { checkRateLimit } from './rules/rateLimit';
@@ -13,28 +13,58 @@ export interface SkipInput extends PostState {
   flair?: string;
 }
 
-export type SkipReason =
+export type StopReason =
   | 'app-post'
   | 'approved'
   | 'removed'
   | 'deleted'
   | 'mode-off'
+  | 'rule-off'
+  | 'repost-off'
   | 'except-author'
   | 'flair-skip';
 
-/** The skip checks of the `new:` flow in plan order. `firstMode`: the mode that the post had at its first lease. */
-export function skipReason(cfg: Config, firstMode: Mode, post: SkipInput, appUserId: string): SkipReason | undefined {
-  const mode = effectiveMode(cfg, firstMode);
-  const canary = cfg.canary && post.title.startsWith('[canary]'); // OD6
-  if (post.authorId === appUserId && !canary) return 'app-post';
-  if (post.approved) return 'approved';
-  if (skipsAsRemoved(post, mode)) return 'removed';
-  if (isDeleted(post)) return 'deleted';
-  if (mode === 'off') return 'mode-off';
-  if (cfg.exceptAuthors.includes(post.authorName)) return 'except-author';
-  if (post.flair !== undefined && cfg.flairRules.get(post.flair) === 'skip') return 'flair-skip';
-  return undefined;
+export interface StopInput {
+  cfg: Config;
+  /** The effective mode of the flow: for `rp` the repost mode. */
+  mode: Mode;
+  post: SkipInput;
+  appUserId: string;
+  /** The removal on the post is the app's own: it is no reason to stop. */
+  removedByApp: boolean;
+  /** Ask only about the post, not about the settings: an action that began is finished whatever the settings are now. */
+  factsOnly: boolean;
 }
+
+const CHECKS: Record<StopReason, (input: StopInput) => boolean> = {
+  'app-post': ({ cfg, post, appUserId }) => post.authorId === appUserId && !(cfg.canary && post.title.startsWith('[canary]')), // OD6
+  approved: ({ post }) => post.approved,
+  removed: ({ post, mode, removedByApp }) => skipsAsRemoved(post, mode) && !removedByApp,
+  deleted: ({ post }) => isDeleted(post),
+  'mode-off': ({ mode }) => mode === 'off',
+  'rule-off': ({ cfg }) => !cfg.sourceComment,
+  'repost-off': ({ cfg }) => !cfg.repost,
+  'except-author': ({ cfg, post }) => cfg.exceptAuthors.includes(post.authorName),
+  'flair-skip': ({ cfg, post }) => post.flair !== undefined && cfg.flairRules.get(post.flair) === 'skip',
+};
+
+/** What a mod, the author or the platform did to the post. Every other reason is a setting. */
+const FACTS: StopReason[] = ['approved', 'removed', 'deleted'];
+
+/** The reasons of each flow. The first one that is true is written down, so the order counts. */
+const REASONS = {
+  // Mode off is first: the app then writes nothing about the post, whatever else is true.
+  new: ['mode-off', 'app-post', 'approved', 'removed', 'deleted', 'except-author', 'flair-skip'],
+  // No app-post and no except-author: only a post that passed `new:` gets a source check. An author who is exempt since then is still checked.
+  src: ['approved', 'removed', 'deleted', 'mode-off', 'rule-off', 'flair-skip'],
+  // No approved: such a post is stored and not searched. No app-post, except-author and flair-skip: the index holds every image post that is alive (D12).
+  // Deleted is before removed, unlike in the other flows: the status in the post record has always been this one.
+  rp: ['deleted', 'removed', 'repost-off', 'mode-off'],
+} satisfies Record<string, StopReason[]>;
+
+/** Why the flow leaves the post alone, or undefined. */
+export const stopReason = (flow: keyof typeof REASONS, input: StopInput): StopReason | undefined =>
+  REASONS[flow].find((reason: StopReason) => (!input.factsOnly || FACTS.includes(reason)) && CHECKS[reason](input));
 
 /**
  * The quick rules R2 to R6 in legacy order. `history`: the other posts of the author that are near the post in time;
