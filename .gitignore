@@ -11,7 +11,7 @@ __pycache__/
 # BEGIN heph-generated (managed by `heph tool codegen gitignore` — do not edit)
 # END heph-generated
 .vitest/
-spike-logs*.jsonl
+spike-logs*.jsonl*
 spike-images
 .pytest_cache/
 .env

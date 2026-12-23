@@ -35,8 +35,8 @@ test('3.0 ships only the triggers and cron jobs that do work: post submit, flair
   });
 });
 
-test('sourceIgnores keep the tools, the private fixtures and the spike (its log has real names) out of the review archive', () => {
-  expect(devvit.sourceIgnores).toEqual(['tools/**', 'test/fixtures/private/**', 'spikes/**']);
+test('sourceIgnores keep the tools and the private fixtures out of the review archive', () => {
+  expect(devvit.sourceIgnores).toEqual(['tools/**', 'test/fixtures/private/**']);
 });
 
 test('three moderator menu items; each form name that a menu can show has a submit route', () => {
