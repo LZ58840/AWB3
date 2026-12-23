@@ -128,7 +128,7 @@ CODE = [
 node("typecheck", ["node --run typecheck", "echo ok > $OUT"], CODE, "typecheck.txt", ["ci", "ci_static"])
 
 # oxlint reads .gitignore up to the root of the checkout, and .heph/.gitignore ignores every sandbox. Without --no-ignore=vcs it checks nothing and passes.
-node("lint_ts", ["node_modules/.bin/oxlint --no-ignore=vcs --ignore-pattern node_modules", "echo ok > $OUT"], CODE + [glob("**/.oxlintrc.json", exclude = ["node_modules/**", ".*/**"])], "lint_ts.txt", ["ci", "ci_static"])
+node("lint_ts", ["node_modules/.bin/oxlint --no-ignore=vcs --ignore-pattern node_modules", "echo ok > $OUT"], CODE + [file(".oxlintrc.json"), glob("*/**/.oxlintrc.json", exclude = ["node_modules/**", ".*/**"])], "lint_ts.txt", ["ci", "ci_static"])
 
 # --preserve-symlinks: node_modules holds links here, and without the flag the bundle gets the path of this checkout.
 node("build", ["node --run build -- --preserve-symlinks"], SRC, ["dist/server/index.cjs", "dist/server/index.cjs.map"], ["ci", "ci_static"], codegen = "copy")
