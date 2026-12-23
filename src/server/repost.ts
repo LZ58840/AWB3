@@ -213,8 +213,8 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   const mode = modeOf(cfg, rec, 'rp');
   const eligible = rec.status === 'done' && !rec.items.new?.rules?.length;
   const earlier = rec.repost;
-  // An item that did not search the post starts again when the post is checked now (a flair change gave a skipped post its check): one that only stored
-  // it, or one that runs and began without the check, so that its first images are searched too. It decides again: the none of its first run does not stay.
+  // An item that did not decide starts again when the post is checked now (a flair change gave a skipped post its check): one that only stored
+  // the post, or one that runs and began without the check, so that its first images are searched too. It decides again: the none of its first run does not stay.
   const unsearched = earlier?.status === undefined && earlier?.searched === false;
   const restart = (earlier?.status === 'indexed' || unsearched) && eligible && mode !== 'off';
   if (earlier?.status && !restart) return {};

@@ -19,8 +19,9 @@ export async function onPostSubmit({ post }: OnPostSubmitRequest): Promise<void>
 /**
  * A post that was skipped and is under 48 hours old gets a second look: its flair is the reason that it was skipped, or that it fails (legacy L§1.0).
  * So does a later check that a skip flair stopped (else an author could set such a flair for a short time to avoid it): the repost check of a post that
- * `rp:` only stored, and a source check that ended for the flair.
+ * `rp:` stored without acting on it, and a source check that ended for the flair.
  * shortcut: a source deadline (`sourceHours`) of about 48 hours or more is not covered; make the time follow the deadline when a subreddit sets that.
+ * shortcut: a flair change while the attempt that saw the skip flair still runs starts nothing; the next flair change does. Also look at `open` if that is ever seen.
  */
 export async function onPostFlairUpdate({ post }: OnPostFlairUpdateRequest): Promise<void> {
   if (!post) throw new Error('PostFlairUpdate has no post');
@@ -31,7 +32,10 @@ export async function onPostFlairUpdate({ post }: OnPostFlairUpdateRequest): Pro
     return;
   }
   if (rec.repost?.status === 'indexed') await enqueue({ kind: 'rp', postId: post.id }, Date.now());
-  if (rec.items.src?.flairSkipped) await enqueue({ kind: 'src', postId: post.id }, Date.now());
+  if (rec.items.src?.flairSkipped) {
+    const hours = (await readConfig()).config.sourceComment?.hours ?? 0; // a mod can make the deadline later after the check stopped
+    await enqueue({ kind: 'src', postId: post.id }, Math.max(Date.now(), rec.createdAt + hours * 3_600_000));
+  }
 }
 
 /**

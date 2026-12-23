@@ -125,6 +125,24 @@ test('a source check that stopped for a skip flair ends its count of errors: aft
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { src: { errors: 1 } } });
 });
 
+test('a source check that a flair change started again and that was given up stays so: the next flair change does not remove the post', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', sourceComment: true, sourceHours: 1, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('59m');
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('5m');
+  const outage = vi.spyOn(reddit, 'getPostById').mockRejectedValue(new Error('HTTP 503'));
+  await sim.setFlair(post.id, 'Desktop');
+  await sim.advance('20m');
+  outage.mockRestore();
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'error' }));
+  await sim.setFlair(post.id, 'Mobile');
+  await sim.advance('3m');
+  expect(sim.actions(post.id)).toEqual([]);
+});
+
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const sim = createSim(app, fx);

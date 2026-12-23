@@ -335,6 +335,17 @@ test('a skip flair that is set for a short time does not end the repost check, o
     expect(sim.actions(again.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'removeComment', 'report']);
     expect((await recordOf(sim, again.id))?.repost).toMatchObject({ status: 'done', matches: expect.arrayContaining([expect.objectContaining({ n: 1 })]) });
   }
+
+  // Two days after the post, a flair change starts nothing.
+  const late = await sim.submit({ images: [VALLEY_AGAIN], flair: 'Desktop' });
+  vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('fetch failed'));
+  await sim.runJob('tick');
+  await sim.setFlair(late.id, 'Free');
+  await sim.advance('1m');
+  expect((await recordOf(sim, late.id))?.repost).toMatchObject({ status: 'indexed' });
+  await sim.advance('48h', { only: [] });
+  await sim.setFlair(late.id, 'Desktop');
+  expect(await queued()).toEqual([]);
 });
 
 test('mode off stops the repost flow too: no rp: item, no fetch, nothing stored; and the posts of the off time are not checked later (D6)', async (fx) => {

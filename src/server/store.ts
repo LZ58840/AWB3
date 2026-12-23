@@ -204,7 +204,7 @@ export interface RepostRecord {
    * its check later) starts again when the check is due, so that all its images are searched.
    */
   searched?: boolean;
-  /** None while the item runs. `indexed`: stored, not searched. `done`: searched. `repost-skipped`: the fetch failed 3 times. */
+  /** None while the item runs. `indexed`: stored, and not acted on (not searched, or searched under a skip flair). `done`: searched and decided. `repost-skipped`: the fetch failed 3 times. */
   status?: 'done' | 'indexed' | 'error' | 'repost-skipped' | `skipped:${string}`;
 }
 

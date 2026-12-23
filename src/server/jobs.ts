@@ -42,6 +42,7 @@ async function giveUp(item: Item, cfg: Config, rec: PostRecord, reason: string, 
   const state = rec.items[item.kind]!;
   state.open = false;
   state.error = reason;
+  state.flairSkipped = undefined; // given up: a flair change does not start it again
   if (item.kind === 'new') rec.status = 'error';
   else if (item.kind === 'rp') (rec.repost ??= { next: 0, matches: [] }).status = 'error';
   await settle({ item, cfg, rec, state, startedAt });
