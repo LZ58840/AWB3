@@ -2,7 +2,7 @@
 // those of sequences.test.ts: a fixed seed here, AWB_PROPS_SEED for another one, AWB_PROPS_RUNS for more or fewer runs. heph runs 200 runs in 4
 // parts with 4 fixed seeds (BUILD): a part of 25 can have no decision of the repost check, and then fails. A failure prints the seed, the path and the shrunk sequence.
 import { reddit } from '@devvit/web/server';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, vi } from 'vitest';
 import { HOUR, test, type Fx } from '../flows/helpers';
 import { image, repostSim } from '../flows/repostSupport';

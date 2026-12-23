@@ -4,7 +4,7 @@
 //   AWB_PROPS_SEED=123 npx vitest run test/props       More runs: AWB_PROPS_RUNS=2000 (the default is 200).
 // A failure prints the seed, the path and the shrunk sequence of commands; the same seed repeats it.
 import { reddit } from '@devvit/web/server';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
 import { test, HOUR, type Fx } from '../flows/helpers';

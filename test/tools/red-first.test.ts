@@ -111,8 +111,8 @@ test.concurrent('(d2) a test that imports a new file outside src/ (not copied to
 });
 
 test.concurrent('(e) a new fast-check property that fails on base is accepted', slow, async () => {
-  const property = t('zero for every input', "fc.assert(fc.property(fc.constant(0), (n) => expect(label(n)).toBe('zero')));");
-  const { run } = await pullRequest({ 'src/calc.ts': CALC_ZERO, 'test/prop.test.ts': `import fc from 'fast-check';\n${IMPORT}${property}` });
+  const property = t('zero for every input', "return fc.assert(fc.property(fc.constant(0), (n) => expect(label(n)).toBe('zero'))); // a promise since fast-check 5");
+  const { run } = await pullRequest({ 'src/calc.ts': CALC_ZERO, 'test/prop.test.ts': `import * as fc from 'fast-check';\n${IMPORT}${property}` });
   const r = await run();
   expect(r.code, r.out).toBe(0);
   expect(r.out).toMatch(/ok .*test\/prop\.test\.ts > zero for every input/);
