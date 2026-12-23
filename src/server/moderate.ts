@@ -154,8 +154,8 @@ async function moderateNew(run: Run): Promise<Outcome> {
 
   const history = cfg.rateLimit && post.authorId ? await rateCandidates(post, cfg.rateLimit.hours) : [];
   const failures = evaluateQuick(cfg, { id: post.id, createdAt: rec.createdAt, title: post.title, flair: post.flair?.text, images }, history);
-  // A post that passed waits for the source check at its deadline (a deadline in the past is due at once).
-  if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, rec.createdAt + cfg.sourceComment.hours * HOUR);
+  // A post that passed waits for the source check at its deadline. A deadline in the past is due now: an earlier time would look like a stalled queue.
+  if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, Math.max(Date.now(), rec.createdAt + cfg.sourceComment.hours * HOUR));
   await decide(run, post, mode, failures);
   rec.status = 'done';
   if (state.action !== 'remove') await queueRepost(cfg, post); // a post that the app removed is not alive, so it is not stored (D12)
