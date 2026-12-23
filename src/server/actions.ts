@@ -11,7 +11,7 @@ import { logLine, modeOf, record, type Run } from './run';
 
 /**
  * What an earlier attempt left, from the saved record: no call to Reddit. `begun`: the id of its comment is known. `removedByApp`: the removal is
- * the app's own, also when a kill came after Reddit removed the post and before the app wrote that down.
+ * the app's own, also when a kill came after Reddit removed the post and before the app wrote that down (it notes that in the record, and does not save).
  */
 export function resume({ state }: Run, post: Post): { begun: boolean; removedByApp: boolean } {
   if (state.removing && isRemoved(post)) state.removed = true;
@@ -55,6 +55,7 @@ async function stickyComment({ state, save }: Run, post: Post, failures: Failure
 /**
  * R9. Remove: comment, distinguish and sticky, lock, remove. Report: comment, distinguish and sticky, then the comment goes and the post is reported.
  * A marker follows each call, so a retry does only what is left. When it returns, the action is done; a call that fails throws.
+ * Call `resume` and `findLostComment` first: without them a retry can comment or remove a second time.
  */
 export async function act(run: Run, post: Post, action: 'remove' | 'report', failures: Failure[]): Promise<void> {
   const { state, save } = run;

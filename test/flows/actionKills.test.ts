@@ -14,7 +14,7 @@ const CALLS = {
   remove: /^Remove .*"t3_/,
   removeComment: /^Remove .*"t1_/,
   report: /^Report /,
-  'audit entry': /^ZAdd .*"audit:.*(decision.*remove|repost.*report)/,
+  'audit entry': /^ZAdd .*"audit:.*(decision.*remove|repost.*(report|remove))/,
 };
 type Call = keyof typeof CALLS;
 const STEPS = { remove: ['comment', 'distinguish', 'lock', 'remove'], report: ['comment', 'distinguish', 'removeComment', 'report'] } satisfies Record<string, Call[]>;
@@ -91,6 +91,18 @@ test('the comment of a report is not taken for the comment of a source removal: 
   await sim.advance('62m');
   expect(types(sim, post)).toEqual(STEPS.report);
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'decision', action: 'none' }));
+});
+
+test('a repost removal that is done, a kill before its audit entry, then a mod approves the post: the audit says remove', async (fx) => {
+  const { sim } = repostSim(fx, { repostReportOnly: false });
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  const post = await sim.submit({ images: [VALLEY_AGAIN] });
+  await killedTick(fx, sim, 'audit entry');
+  await sim.approve(post.id);
+  await sim.runJob('tick');
+  expect(types(sim, post)).toEqual(STEPS.remove);
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'rp', evt: 'repost', action: 'remove' }));
 });
 
 // ---- the last try of an item that is given up after 3 kills
