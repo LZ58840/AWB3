@@ -1,15 +1,30 @@
-from collections import Counter
 import json
 import shlex
 import subprocess
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
 from prawcore.exceptions import NotFound
 
 from capture_fixtures import (
-    DB_CMD, Anon, anonymize_config, build_post, capture, corpus_text, fetch_config, fetch_post, git_ignores, group_rows, leaks, legacy_decision, main,
-    repost_labels, scrub, summary, tags_only,
+    DB_CMD,
+    Anon,
+    anonymize_config,
+    build_post,
+    capture,
+    corpus_text,
+    fetch_config,
+    fetch_post,
+    git_ignores,
+    group_rows,
+    leaks,
+    legacy_decision,
+    main,
+    repost_labels,
+    scrub,
+    summary,
+    tags_only,
 )
 
 # Expected texts are copied from the legacy inventory (.omc/research/awb-legacy-requirements.md, Appendix A3 and A5).

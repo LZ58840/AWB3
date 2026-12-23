@@ -40,10 +40,10 @@ from urllib.parse import urlsplit, urlunsplit
 USER_AGENT = "script:awb3-fetch-pairs:v1 (by u/AnimewallpaperBot)"
 MAX_BYTES = 64 * 1024 * 1024  # an 8K PNG is about 50 MB at most
 MAGIC = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif"}
-CASE = re.compile(r"#\s*Case\s+(\S+)", re.I)
+CASE = re.compile(r"#\s*Case\s+(\S+)", re.IGNORECASE)
 POST = re.compile(r"^(?:(?:www\.|old\.|new\.)?reddit\.com/r/[^/]+/comments/|redd\.it/)([0-9a-z]+)")
-OG = re.compile(r"""<meta\s[^>]*property=["']og:image["'][^>]*>""", re.I)
-CONTENT = re.compile(r"""content=["']([^"']+)["']""", re.I)
+OG = re.compile(r"""<meta\s[^>]*property=["']og:image["'][^>]*>""", re.IGNORECASE)
+CONTENT = re.compile(r"""content=["']([^"']+)["']""", re.IGNORECASE)
 EXT = {"image/png": "png", "image/jpg": "jpg", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp"}
 
 
@@ -127,7 +127,7 @@ def git_ignores(path):  # the same check as capture_fixtures.git_ignores
     path = Path(path).resolve()
     here = next(folder for folder in path.parents if folder.exists())
     try:
-        return subprocess.run(["git", "check-ignore", "-q", "--", str(path)], cwd=here, capture_output=True).returncode == 0
+        return subprocess.run(["git", "check-ignore", "-q", "--", str(path)], cwd=here, capture_output=True, check=False).returncode == 0
     except FileNotFoundError:
         return False
 
@@ -176,7 +176,7 @@ def main(argv=None, io=None, ignored=git_ignores):
         for n, source in enumerate(urls, 1):
             try:
                 url, body, ext = fetch(io, source)
-            except Exception as error:  # one bad URL must not stop the others; the manifest and stderr show it
+            except Exception as error:  # noqa: BLE001 - one bad URL must not stop the others; the manifest and stderr show it
                 manifest.append({"source": source, "error": str(error)})
                 print(f"{name} #{n}: FAILED {source}: {error}", file=sys.stderr)
                 status = 1

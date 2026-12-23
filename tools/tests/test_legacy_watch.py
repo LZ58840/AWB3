@@ -85,7 +85,7 @@ def test_once_fails_each_check_on_its_own():
 
 def test_self_test_passes_when_the_alert_is_read_back_from_modmail():
     io, sent = make_io()
-    ok, detail = self_test(io, "Animewallpaper")
+    ok, _ = self_test(io, "Animewallpaper")
     assert ok and [(sub, subject.startswith("AWB legacy watch self-test ")) for sub, subject, _ in sent] == [("Animewallpaper", True)]
 
 

@@ -4,5 +4,5 @@ import { defineConfig } from 'vitest/config';
 // is not a *.test.ts), as it does not include test/calibration. Run it on purpose, before a release:
 //   npm run test:release
 export default defineConfig({
-  test: { include: ['test/replay/release.check.ts'] },
+  test: { include: ['test/replay/release.check.ts'], testTimeout: 30_000 }, // as in vitest.config.ts
 });

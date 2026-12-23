@@ -1,8 +1,9 @@
-// Decision step of tools/red-first.sh (plan 7.5). Reads three vitest JSON reports; run it through the shell script.
-//   node red-first.mjs <head dir> <base dir> <head names.json> <base names.json> <cross run.json> <base ref>
+// Decision step of tools/red-first.sh (plan 7.5). Reads vitest JSON reports; run it through the shell script.
+//   node red-first.mjs <head dir> <base dir> <head names.json> <base names.json> <base ref> [<cross run.json>]
+// Without the cross run it only prints the test files that have new tests, one per line.
 // head names:  the tests of the head, collected without running them (vitest -t '(?!)')
 // base names:  the tests of the base with its own test/ (same way)
-// cross run:   the tests of the head, run on the base's src/
+// cross run:   those test files of the head, run on the base's src/
 // A test is NEW when its file and full name are in the head but not in the base. Each new test must fail in the cross run, and the
 // failure must be an assertion error, or a missing module that the head adds under src/. Exit 0: all new tests are red. 1: they are not.
 // 2: this script failed.
@@ -14,10 +15,11 @@ process.on('uncaughtException', (error) => {
   process.exit(2);
 });
 
-const [headArg, baseArg, headReport, baseReport, crossReport, baseRef] = process.argv.slice(2);
+const [headArg, baseArg, headReport, baseReport, baseRef, crossReport] = process.argv.slice(2);
 const headDir = realpathSync(headArg);
 const baseDir = realpathSync(baseArg);
 
+// oxlint-disable-next-line no-control-regex -- ESC starts each color code
 const plain = (text) => text.replace(/\x1b\[[0-9;]*m/g, ''); // the transform errors of vite carry colors
 const brief = (text) => {
   const lines = plain(text).split('\n').map((line) => line.trim()).filter(Boolean);
@@ -43,7 +45,11 @@ if (unloaded.length > 0) {
 const baseNames = new Set(load(baseReport, baseDir).flatMap((f) => f.tests.map((t) => key(f.file, t))));
 const added = head.flatMap((f) => f.tests.map((t) => ({ file: f.file, name: key(f.file, t) }))).filter((t) => !baseNames.has(t.name));
 if (added.length === 0) {
-  console.log(`red-first: no new tests against ${baseRef}, nothing to check. A pull request with a behavior change adds a test; one without is labeled no-behavior.`);
+  console.error(`red-first: no new tests against ${baseRef}, nothing to check. A pull request with a behavior change adds a test; one without is labeled no-behavior.`);
+  process.exit(0);
+}
+if (!crossReport) {
+  for (const file of new Set(added.map((t) => t.file))) console.log(file);
   process.exit(0);
 }
 

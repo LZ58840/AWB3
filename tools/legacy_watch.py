@@ -34,9 +34,9 @@ import re
 import secrets
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable
 
 WORKER = "awb_moderator_worker"
 SERVICE = "awb_moderator_service"
@@ -94,7 +94,7 @@ def hourly(io, subs):
 
 def once(io, sub, minutes):
     """The 3 checks of cut-over 1 step 4 (plan, Phase 5). Returns [(check, ok, detail)]."""
-    seen = re.search(re.escape(f"Detected update in settings page for r/{sub},"), io.logs(SERVICE, minutes), re.I)
+    seen = re.search(re.escape(f"Detected update in settings page for r/{sub},"), io.logs(SERVICE, minutes), re.IGNORECASE)
     errors = unknown_errors(io.logs(WORKER, minutes))
     now = int(io.now())
     posts, moderated = io.count_posts(sub, now - minutes * 60, now)
@@ -114,7 +114,7 @@ def self_test(io, sub, tries=5, delay=3):
             io.sleep(delay)
             if subject in io.modmail_subjects(sub):
                 return True, f"test alert sent and read back from the modmail of r/{sub}"
-    except Exception as e:  # scope, permission or network errors are the likely causes; the owner needs the text
+    except Exception as e:  # noqa: BLE001 - scope, permission or network errors are the likely causes; the owner needs the text
         return False, f"{type(e).__name__}: {e}"
     return False, f"test alert sent, but not found in the modmail of r/{sub} after {tries * delay} s"
 

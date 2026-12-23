@@ -111,7 +111,7 @@ describe('decodeGray: what it rejects', () => {
   });
 
   it('rejects other formats, empty input and text as unsupported', () => {
-    const gif = Uint8Array.from([...'GIF89a'].map((c) => c.charCodeAt(0)).concat(new Array<number>(30).fill(0)));
+    const gif = Uint8Array.from(Array.from('GIF89a', (c) => c.charCodeAt(0)).concat(new Array<number>(30).fill(0)));
     expect(reasonOf(() => decodeGray(gif))).toBe('unsupported');
     expect(reasonOf(() => decodeGray(new Uint8Array(0)))).toBe('unsupported');
     expect(reasonOf(() => decodeGray(new TextEncoder().encode('<html>not an image</html>')))).toBe('unsupported');
