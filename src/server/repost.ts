@@ -232,7 +232,7 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   if ((await goneKind(item.postId)) === 'user') return stop('skipped:deleted');
   const post = await getPost(item.postId);
   if (!post) return stop('skipped:deleted');
-  const { removedByApp } = resume(run, post);
+  const removedByApp = resume(run, post);
   const asked = { cfg, mode, post: skipInput(post), appUserId, removedByApp };
   const fact = stopReason('rp', { ...asked, factsOnly: true }); // before the search for a lost comment: a closed post needs none
   if (fact) return stop(`skipped:${fact}`);

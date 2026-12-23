@@ -10,12 +10,12 @@ import { getPost } from './reddit';
 import { logLine, modeOf, record, type Run } from './run';
 
 /**
- * What an earlier attempt left, from the saved record: no call to Reddit. `begun`: the id of its comment is known. `removedByApp`: the removal is
- * the app's own, also when a kill came after Reddit removed the post and before the app wrote that down (it notes that in the record, and does not save).
+ * True when the removal on the post is the app's own, also when a kill came after Reddit removed the post and before the app wrote that down (it notes
+ * that in the record, and does not save). From the saved record: no call to Reddit.
  */
-export function resume({ state }: Run, post: Post): { begun: boolean; removedByApp: boolean } {
+export function resume({ state }: Run, post: Post): boolean {
   if (state.removing && isRemoved(post)) state.removed = true;
-  return { begun: state.commentId !== undefined, removedByApp: !!state.removed };
+  return !!state.removed;
 }
 
 /**

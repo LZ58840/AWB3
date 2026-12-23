@@ -87,7 +87,15 @@ for (const kind of ['new', 'src'] as const) {
     const search = vi.spyOn(reddit, 'getComments');
     await sim.advance('3m');
     expect(await skips(sim, kind)).toEqual(['removed']);
-    expect(search).toHaveBeenCalledTimes(kind === 'src' ? 1 : 0); // src: looks for the comment first, because a setting must not stop a removal that began
+    expect(search).toHaveBeenCalledTimes(1); // it looks for the comment first, because a setting must not stop a removal that began
+  });
+
+  test(`${kind}: a removal that is killed in the comment call, then the flair becomes a skip flair: the retry finds the comment and finishes the removal`, async (fx) => {
+    const { sim, inst, post } = await killedRemoval(fx, kind, 'comment');
+    inst.set({ flairRules: 'Free: skip' });
+    await sim.setFlair(post.id, 'Free');
+    await sim.advance('3m');
+    expect(types(sim.actions(post.id))).toEqual(['comment', 'distinguish', 'lock', 'remove']);
   });
 }
 

@@ -98,8 +98,9 @@ async function moderateNew(run: Run): Promise<Outcome> {
     return {};
   }
   rec.createdAt = post.createdAt.getTime();
-  const { begun, removedByApp } = resume(run, post);
-  if (begun) return finishRemoval(run, post, mode, removedByApp);
+  const removedByApp = resume(run, post);
+  // Before the stop check, as in `src:`: a kill can lose the id of a public comment that says "removed".
+  if (await findLostComment(run, post)) return finishRemoval(run, post, mode, removedByApp);
   const reason = stopReason('new', { cfg, mode, post: skipInput(post), appUserId, removedByApp: false, factsOnly: false });
   if (reason === 'mode-off') {
     // "Off: the app does nothing" (TERMS): no data about the post or its author, no audit entry, no log line, no wait for its images, and no repost
@@ -171,7 +172,7 @@ async function moderateSrc(run: Run): Promise<Outcome> {
     await record(run, { evt: 'skip', reason: 'deleted' });
     return {};
   }
-  const { removedByApp } = resume(run, post);
+  const removedByApp = resume(run, post);
   // Before the stop check: a kill can lose the id of a public comment. A removal that began is finished, whatever the mode and the settings are now.
   const began = await findLostComment(run, post);
   const reason = stopReason('src', { cfg, mode, post: skipInput(post), appUserId, removedByApp, factsOnly: began });
