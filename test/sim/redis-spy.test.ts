@@ -59,8 +59,14 @@ test('measure counts the calls of one block, also when blocks run at the same ti
   });
   expect(alone).toEqual({ result: 'done', calls: 2 });
   const [first, second] = await Promise.all([
-    spy.measure(async () => void (await redis.get('a'), await redis.get('b'), await redis.get('c'))),
-    spy.measure(async () => void (await redis.get('d'))),
+    spy.measure(async () => {
+      await redis.get('a');
+      await redis.get('b');
+      await redis.get('c');
+    }),
+    spy.measure(async () => {
+      await redis.get('d');
+    }),
   ]);
   expect([first.calls, second.calls]).toEqual([3, 1]);
   const tx = await spy.measure(async () => {

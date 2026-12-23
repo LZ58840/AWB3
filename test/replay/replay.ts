@@ -114,7 +114,8 @@ function reconcile(legacy: Item[], awb: Item[], { peers, external, titleLost }: 
   return same(l, a) || same(numbered(l), numbered(a)) ? codes : undefined;
 }
 
-const TAG = /[(\[]\s?[0-9]{3,}\s?[Xx×]\s?[0-9]{3,}\s?[)\]]/; // the legacy size tag (rules.py)
+const TAG = /[([]\s?[0-9]{3,}\s?[Xx×]\s?[0-9]{3,}\s?[)\]]/; // the legacy size tag (rules.py)
+// oxlint-disable-next-line typescript/no-base-to-string -- the settings of a corpus post are texts
 const names = (text: unknown, separator: string | RegExp) => String(text ?? '').split(separator).map((name) => name.trim()).filter(Boolean);
 /** Today's config skips the post: an excepted author or a `skip` flair. Then AWB must skip it too. */
 const skippedByConfig = ({ author, flair }: CorpusPost, settings: Settings) =>

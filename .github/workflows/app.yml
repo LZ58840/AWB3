@@ -29,7 +29,7 @@ jobs:
       # Dependencies run no install script. Only esbuild's runs again, in the step after: it swaps the esbuild shim for the native binary
       # (tsx, devvit build). The typecheck and the tests pass with no install script at all (checked with npm ci --ignore-scripts alone).
       - run: npm ci --ignore-scripts
-      # Plan 7.8: the lint rules. The repo has no eslint; `npm run lint` runs test/lint (the rule "no module state").
+      # Plan 7.8: the lint rules. `npm run lint` runs oxlint (.oxlintrc.json) and test/lint (the rule "no module state").
       - run: npm run lint
       - run: npm run typecheck
       # One vitest run does both jobs: all tests (seams 1-5, properties, replay) and the coverage of src/core with a gate of 90% on each
@@ -63,4 +63,5 @@ jobs:
           python -m venv tools/.venv
           . tools/.venv/bin/activate
           pip install -r tools/requirements.txt
+          ruff check
           python -m pytest tools/tests -q

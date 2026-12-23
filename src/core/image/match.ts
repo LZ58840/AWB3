@@ -108,7 +108,10 @@ export function tileCheck(a: Gray, b: Gray): Tiles {
       const t = stack.pop()!;
       size++;
       for (const n of [t - GRID, t + GRID, t % GRID ? t - 1 : -1, t % GRID < GRID - 1 ? t + 1 : -1]) {
-        if (n >= 0 && n < GRID * GRID && changed[n] && !seen.has(n)) (seen.add(n), stack.push(n));
+        if (n >= 0 && n < GRID * GRID && changed[n] && !seen.has(n)) {
+          seen.add(n);
+          stack.push(n);
+        }
       }
     }
     block = Math.max(block, size);

@@ -8,7 +8,6 @@ It is a contract fixture: the replay reads exactly what the tool writes.
 The legacy comments are the verbatim templates of the legacy bot (legacy requirements L 2.2) filled with the invented posts.
 Each post below is one case of the replay; test/fixtures/legacy-config-sample.yaml holds the legacy settings that these comments follow.
 """
-import json
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -16,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from capture_fixtures import Anon, capture, corpus_text, summary  # noqa: E402
+from capture_fixtures import Anon, capture, corpus_text, summary
 
 SUB, BOT, BASE = "Animewallpaper", "AnimewallpaperBot", 1796722800  # BASE = 2026-12-08T11:00:00Z
 
@@ -104,8 +103,8 @@ def post(pid, author, at, flair_text, title, images, *, removed=0, deleted=0, ap
     comments = [{"author": author, "body": "Source: someone", "createdUtc": BASE + at + source_at, "removed": False}] if source_at is not None else []
     if bot:
         comments.append({"author": BOT, "body": bot, "createdUtc": BASE + at + 60, "removed": bot_removed})
-    P[pid] = dict(id=pid, author=author, at=BASE + at, flair=flair_text, title=title, images=images, removed=removed, deleted=deleted, approved=approved,
-                  moderated=moderated, banned=banned, approved_by=approved_by, category=category, comments=comments)
+    P[pid] = {"id": pid, "author": author, "at": BASE + at, "flair": flair_text, "title": title, "images": images, "removed": removed, "deleted": deleted,
+              "approved": approved, "moderated": moderated, "banned": banned, "approved_by": approved_by, "category": category, "comments": comments}
 
 
 big, small = (1920, 1080), (1600, 1200)

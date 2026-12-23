@@ -41,6 +41,7 @@ const DEFAULTS: Settings = Object.fromEntries(Object.entries(devvit.settings.sub
 const YES = /^(?:yes|Yes|YES|on|On|ON)$/;
 const NO = /^(?:no|No|NO|off|Off|OFF)$/;
 
+// oxlint-disable-next-line typescript/no-base-to-string -- the core checks the text
 const text = (value: unknown) => (value == null ? '' : String(value)); // a null threshold is an empty setting; the core checks the text
 
 export function convert(source: string): { settings: Settings; warnings: string[]; problems: string[] } {
@@ -88,7 +89,7 @@ export function convert(source: string): { settings: Settings; warnings: string[
   const flairs = page.flairs ?? {};
   if (!isMap(flairs)) throw new InputError('flairs must be a map of flair text to a value.');
   settings.flairRules = Object.entries(flairs)
-    .map(([flair, value]) => `${flair}: ${value}`)
+    .map(([flair, value]) => `${flair}: ${String(value)}`)
     .join('\n');
 
   settings.resolutionMismatch = flag('ResolutionMismatch.enabled', section('ResolutionMismatch').enabled);
@@ -129,7 +130,7 @@ export function convert(source: string): { settings: Settings; warnings: string[
     }
     if (repost.similarity_pct != null) {
       warn(
-        `RepostAny.similarity_pct (${repost.similarity_pct}) is a limit on the legacy SIFT score. It does not map to the similarity percent of AWB3 3.1 (plan D16).` +
+        `RepostAny.similarity_pct (${text(repost.similarity_pct)}) is a limit on the legacy SIFT score. It does not map to the similarity percent of AWB3 3.1 (plan D16).` +
           // The legacy test is `sigmoid(...) > similarity_pct` (acr_worker/__init__.py), and the sigmoid never goes above 1.
           (Number(repost.similarity_pct) >= 1 ? ' Legacy needs a score above this limit, and the score is never above 1, so legacy finds no repost with it.' : ''),
       );

@@ -33,7 +33,7 @@ def run(tmp_path, posts, images, removed=None, history=(), labels=None, ignored=
         if name not in images:
             raise ValueError(f"HTTP 404 for {url}")
         if isinstance(images[name], str):
-            raise ValueError(f"{images[name]} for {url}")
+            raise ValueError(f"{images[name]} for {url}")  # noqa: TRY004 - a text here is the error to raise, not a wrong type
         return url, PNG + name.encode()
 
     (tmp_path / "pairs").mkdir(exist_ok=True)
