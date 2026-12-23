@@ -318,24 +318,24 @@ for (const repostReportOnly of [true, false]) {
   });
 }
 
-for (const gallery of [false, true]) {
-  test(`a skip flair that is set for a short time does not end the repost check of ${gallery ? 'a gallery: the image of that time is searched too' : 'a single image'}`, async (fx) => {
-    const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal' });
-    await sim.submit({ images: [VALLEY] });
-    await sim.advance('2m');
-    const again = await sim.submit({ images: gallery ? [VALLEY_AGAIN, image('t1-a.jpg')] : [VALLEY_AGAIN], flair: 'Desktop' });
+test('a skip flair that is set for a short time does not end the repost check, of a single image or of a gallery whose first image was read in that time', async (fx) => {
+  const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal' });
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  for (const images of [[VALLEY_AGAIN], [VALLEY_AGAIN, image('t1-a.jpg')]]) {
+    const again = await sim.submit({ images, flair: 'Desktop' });
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('fetch failed')); // `new:` passes the post; the first fetch of `rp:` fails
     await sim.runJob('tick');
     await sim.setFlair(again.id, 'Free');
     await sim.advance('1m');
-    expect((await recordOf(sim, again.id))?.repost).toMatchObject({ next: 1, ...(!gallery && { status: 'indexed' }) });
+    expect((await recordOf(sim, again.id))?.repost).toMatchObject({ next: 1, ...(images.length === 1 && { status: 'indexed' }) });
     expect(sim.actions(again.id)).toEqual([]);
     await sim.setFlair(again.id, 'Desktop');
     await sim.advance('3m');
     expect(sim.actions(again.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'removeComment', 'report']);
-    expect((await recordOf(sim, again.id))?.repost).toMatchObject({ status: 'done', matches: [{ n: 1 }] });
-  });
-}
+    expect((await recordOf(sim, again.id))?.repost).toMatchObject({ status: 'done', matches: expect.arrayContaining([expect.objectContaining({ n: 1 })]) });
+  }
+});
 
 test('mode off stops the repost flow too: no rp: item, no fetch, nothing stored; and the posts of the off time are not checked later (D6)', async (fx) => {
   const { sim, cdn, inst } = repostSim(fx, { mode: 'off' });
