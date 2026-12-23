@@ -1,6 +1,6 @@
 // Plan 5.4 "Health" and AC12: the health job sends tick-stalled, queue-stalled and audit-mismatch, each at most once in 6 hours.
 // `config` and `errors` have their tests in settings.test.ts and queue.test.ts; `lastTickAt` at the end of a tick, in queue.test.ts.
-import { reddit } from '@devvit/web/server';
+import { reddit, redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
 import { createSim, type Sim } from '../sim/sim';
@@ -70,6 +70,29 @@ test('queue-stalled: an item that waits for its time (the source deadline) is no
   sim.install(SUB, { mode: 'dry-run', sourceComment: true, sourceHours: 5 });
   await sim.submit({});
   await sim.advance('2h', { only: ['tick', 'health'] });
+  expect(sim.modmail()).toEqual([]);
+});
+
+test('queue-stalled: an old post that the sweep has just queued is not late', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, rule);
+  await sim.submit({ images: [big], delivery: 'drop' });
+  await sim.advance('3h', { only: ['tick'] });
+  await sim.runJob('sweep');
+  expect(await redis.zCard('due')).toBe(1);
+  await sim.runJob('health');
+  expect(sim.modmail()).toEqual([]);
+});
+
+test('queue-stalled: the source checks of old posts that the sweep found are not late', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'dry-run', sourceComment: true, sourceHours: 1 });
+  for (let i = 0; i < 3; i++) await sim.submit({ delivery: 'drop' });
+  await sim.advance('3h', { only: ['tick'] });
+  await sim.runJob('sweep');
+  await sim.runJob('tick'); // 5 items: the three posts and two of their source checks
+  expect(await redis.zCard('due')).toBe(1);
+  await sim.runJob('health');
   expect(sim.modmail()).toEqual([]);
 });
 

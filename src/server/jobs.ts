@@ -2,10 +2,12 @@
 import { context, reddit } from '@devvit/web/server';
 import { effectiveRepostMode } from '../core/post';
 import type { Config } from '../core/types';
+import { settle } from './actions';
 import { alert, reasonOf } from './alert';
 import { plural, span } from './menu';
-import { completeRemoval, logLine, moderate, modeOf, type Tick } from './moderate';
+import { moderate } from './moderate';
 import { forgetPost, moderateRepost } from './repost';
+import { logLine, modeOf, type Tick } from './run';
 import { readConfig } from './settings';
 import { buildReport, SHADOW_DAYS } from './shadow';
 import {
@@ -40,9 +42,10 @@ async function giveUp(item: Item, cfg: Config, rec: PostRecord, reason: string, 
   const state = rec.items[item.kind]!;
   state.open = false;
   state.error = reason;
+  state.flairSkipped = undefined; // given up: a flair change does not start it again
   if (item.kind === 'new') rec.status = 'error';
   else if (item.kind === 'rp') (rec.repost ??= { next: 0, matches: [] }).status = 'error';
-  await completeRemoval({ item, cfg, rec, state, startedAt });
+  await settle({ item, cfg, rec, state, startedAt });
   await savePost(item.postId, rec);
   await audit({ at: Date.now(), postId: item.postId, kind: item.kind, evt: 'error', mode: modeOf(cfg, rec, item.kind), reason });
   await writeLastError(item, reason);
@@ -88,6 +91,9 @@ async function runItem(item: Item, cfg: Config, appUser: string, tick: Tick): Pr
     const flow = item.kind === 'rp' ? moderateRepost : item.kind === 'del' ? forgetPost : moderate;
     const { retryAt } = await flow({ item, cfg, appUserId: appUser, startedAt, rec, state, save, tick });
     state.open = false;
+    // A flair change can queue a skipped post again, and its repost and source checks: each starts with new counters. Not while the item waits: the status is then still that of the earlier run.
+    const again = item.kind === 'new' ? rec.status.startsWith('skipped:') : item.kind === 'rp' ? rec.repost?.status === 'indexed' : state.flairSkipped;
+    if (again && retryAt === undefined) Object.assign(state, { errors: 0, kills: 0, mediaWaits: 0, mediaExtended: undefined });
     await (temporary ? dropPost(item.postId) : save());
     await release(item, leased, retryAt);
     return true;
@@ -160,8 +166,7 @@ export async function sweep(): Promise<void> {
     reddit.getModQueue({ subreddit, type: 'post', limit: 100 }).all(),
   ]);
   const posts = [...new Map([...fresh, ...held].map((post) => [post.id, post])).values()]
-    .filter((post) => Date.now() - post.createdAt.getTime() < FRESH_MS)
-    .map((post) => ({ id: post.id, createdAt: post.createdAt.getTime() }));
+    .filter((post) => Date.now() - post.createdAt.getTime() < FRESH_MS);
   if (posts.length > 0) await enqueueUnknown(posts);
 }
 

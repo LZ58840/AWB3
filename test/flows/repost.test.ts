@@ -302,6 +302,52 @@ test('an approved post and a post of a skip flair are stored but not searched', 
   }
 });
 
+for (const repostReportOnly of [true, false]) {
+  test(`a post that gets a skip flair while its repost check waits is stored, and not ${repostReportOnly ? 'reported' : 'removed'}`, async (fx) => {
+    const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal', repostReportOnly });
+    await sim.submit({ images: [VALLEY] });
+    await sim.advance('2m');
+    const again = await sim.submit({ images: [VALLEY_AGAIN], flair: 'Desktop' });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('fetch failed')); // `new:` passes the post; the first fetch of `rp:` fails
+    await sim.runJob('tick');
+    expect((await recordOf(sim, again.id))?.items.rp).toMatchObject({ fetchErrors: 1 });
+    await sim.setFlair(again.id, 'Free');
+    await sim.advance('3m');
+    expect(sim.actions(again.id)).toEqual([]);
+    expect(await recordOf(sim, again.id)).toMatchObject({ status: 'done', repost: { status: 'indexed', next: 1 } });
+  });
+}
+
+test('a skip flair that is set for a short time does not end the repost check, of a single image or of a gallery whose first image was read in that time', async (fx) => {
+  const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal' });
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  for (const images of [[VALLEY_AGAIN], [VALLEY_AGAIN, image('t1-a.jpg')]]) {
+    const again = await sim.submit({ images, flair: 'Desktop' });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('fetch failed')); // `new:` passes the post; the first fetch of `rp:` fails
+    await sim.runJob('tick');
+    await sim.setFlair(again.id, 'Free');
+    await sim.advance('1m');
+    expect((await recordOf(sim, again.id))?.repost).toMatchObject({ next: 1, ...(images.length === 1 && { status: 'indexed' }) });
+    expect(sim.actions(again.id)).toEqual([]);
+    await sim.setFlair(again.id, 'Desktop');
+    await sim.advance('3m');
+    expect(sim.actions(again.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'removeComment', 'report']);
+    expect((await recordOf(sim, again.id))?.repost).toMatchObject({ status: 'done', matches: expect.arrayContaining([expect.objectContaining({ n: 1 })]) });
+  }
+
+  // Two days after the post, a flair change starts nothing.
+  const late = await sim.submit({ images: [VALLEY_AGAIN], flair: 'Desktop' });
+  vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('fetch failed'));
+  await sim.runJob('tick');
+  await sim.setFlair(late.id, 'Free');
+  await sim.advance('1m');
+  expect((await recordOf(sim, late.id))?.repost).toMatchObject({ status: 'indexed' });
+  await sim.advance('48h', { only: [] });
+  await sim.setFlair(late.id, 'Desktop');
+  expect(await queued()).toEqual([]);
+});
+
 test('mode off stops the repost flow too: no rp: item, no fetch, nothing stored; and the posts of the off time are not checked later (D6)', async (fx) => {
   const { sim, cdn, inst } = repostSim(fx, { mode: 'off' });
   const post = await sim.submit({ images: [VALLEY] });
@@ -470,7 +516,7 @@ test('a candidate that is over 30 days old has no thumbnail: the check skips it 
 
 // ---- many images
 
-// 20 decodes and 20 hash sets are about 2 seconds, 6 under the coverage run of CI.
+// 20 decodes and 20 hash sets are about 2 seconds, 6 with coverage on.
 test('a gallery of 20 images is checked one image in a tick (one decode in a request, plan 5.3), so it takes 20 ticks', { timeout: 60_000 }, async (fx) => {
   const { sim } = repostSim(fx);
   const gallery = await sim.submit({ images: Array.from({ length: 20 }, () => VALLEY) });
