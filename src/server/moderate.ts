@@ -164,7 +164,8 @@ async function moderateNew(run: Run): Promise<Outcome> {
 /** The `src:` flow at the deadline of the source rule (plan 5.4). It decides once. */
 async function moderateSrc(run: Run): Promise<Outcome> {
   const { item, cfg, appUserId, rec, state } = run;
-  if (state.action !== undefined) return {}; // a second run (the release of the first failed) adds no second decision
+  // A second run (the release of the first failed) adds no second decision, and a flair change during the last attempt does not start a check that was given up.
+  if (state.action !== undefined || state.error !== undefined) return {};
   const mode = effectiveMode(cfg, rec.firstMode);
   const post = await getPost(item.postId);
   if (!post) {

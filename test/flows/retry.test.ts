@@ -143,6 +143,29 @@ test('a source check that a flair change started again and that was given up sta
   expect(sim.actions(post.id)).toEqual([]);
 });
 
+test('a source check that is given up while the flair changes stays so: the item that the change queued does not remove the post', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', sourceComment: true, sourceHours: 1, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('59m');
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('5m');
+  // Three reads fail, and the flair changes during the third. Then Reddit works again.
+  const failed = async () => { throw new Error('HTTP 503'); };
+  vi.spyOn(reddit, 'getPostById')
+    .mockImplementationOnce(failed)
+    .mockImplementationOnce(failed)
+    .mockImplementationOnce(async () => {
+      await sim.setFlair(post.id, 'Mobile');
+      return failed();
+    });
+  await sim.setFlair(post.id, 'Desktop');
+  await sim.advance('20m');
+  expect(sim.actions(post.id)).toEqual([]);
+  expect(await recordOf(sim, post.id)).toMatchObject({ items: { src: { errors: 3, error: 'HTTP 503' } } });
+});
+
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const sim = createSim(app, fx);
