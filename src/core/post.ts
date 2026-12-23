@@ -45,7 +45,7 @@ export interface ImageSource {
 const GALLERY_VALID = 1; // GalleryMediaStatus.VALID
 
 // The post URL of a Reddit-hosted image or gallery (legacy L§5.1). Other URLs (links, videos) give no images.
-const IMAGE_POST_URL = /^https?:\/\/(?:(?:i|preview)\.redd\.it\/|(?:www\.)?reddit\.com\/gallery\/)/;
+export const IMAGE_POST_URL = /^https?:\/\/(?:(?:i|preview)\.redd\.it\/|(?:www\.)?reddit\.com\/gallery\/)/;
 
 const IMAGE_URL = /^https?:\/\/(?:i|preview)\.redd\.it\/(\w+\.(?:png|jpg|jpeg))(?:\?.*)?$/;
 

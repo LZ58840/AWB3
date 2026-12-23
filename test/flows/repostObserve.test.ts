@@ -134,6 +134,31 @@ test('AWB: status does not count a "no thumbnail for N candidates" note as an im
   expect((await statusLines(sim))[3]).toBe('Repost fetch, 7 days: 0 posts gave up the image fetch, 0 images could not be used');
 });
 
+test('AWB: status counts the results of the repost check in the last 7 days: each post once, by its last entry', async (fx) => {
+  const { sim, inst } = repostSim(fx);
+  await sim.submit({ images: [VALLEY] }); // no match: in no count
+  await sim.advance('2m');
+  const again = async (settings: Record<string, string | boolean>) => {
+    inst.set(settings);
+    const post = await sim.submit({ images: [VALLEY_AGAIN] });
+    await sim.advance('2m');
+    return post;
+  };
+  const reported = await again({});
+  expect((await statusLines(sim))[4]).toBe('Repost results, 7 days (posts): 1 reported, 0 removed, 0 would report, 0 would remove');
+  await again({ repostReportOnly: false });
+  expect((await statusLines(sim))[4]).toBe('Repost results, 7 days (posts): 1 reported, 1 removed, 0 would report, 0 would remove');
+  await again({ repostMode: 'dry-run', repostReportOnly: true });
+  expect((await statusLines(sim))[4]).toBe('Repost results, 7 days (posts): 1 reported, 1 removed, 1 would report, 0 would remove');
+  await again({ repostReportOnly: false });
+  expect((await statusLines(sim))[4]).toBe('Repost results, 7 days (posts): 1 reported, 1 removed, 1 would report, 1 would remove');
+  const at = Date.now();
+  await redis.zAdd('audit:2026-12-08', { member: JSON.stringify({ at, evt: 'repost', postId: reported.id, kind: 'rp', mode: 'enforce', rules: ['repost'], action: 'remove' }), score: at });
+  expect((await statusLines(sim))[4]).toBe('Repost results, 7 days (posts): 0 reported, 2 removed, 1 would report, 1 would remove');
+  await sim.advance('8d', { only: [] });
+  expect((await statusLines(sim))[4]).toBe('Repost results, 7 days (posts): 0 reported, 0 removed, 0 would report, 0 would remove');
+});
+
 /** The JSON lines that the app wrote to the console. */
 const lines = (...spies: { mock: { calls: unknown[][] } }[]) =>
   spies.flatMap((spy) => spy.mock.calls.map(([line]) => line)).flatMap((line) => (typeof line === 'string' && line.startsWith('{') ? [JSON.parse(line) as Record<string, unknown>] : []));
