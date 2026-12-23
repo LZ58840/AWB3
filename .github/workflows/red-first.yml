@@ -31,7 +31,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-      # As in app.yml: no install script of a dependency, then the one of esbuild.
-      - run: npm ci --ignore-scripts
+      # The same three steps and the same cache as in .github/actions/setup.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: modules
+        with:
+          path: node_modules
+          key: node_modules-no-scripts-${{ runner.os }}-${{ runner.arch }}-24-${{ hashFiles('package.json', 'package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+      - if: steps.modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ steps.modules.outputs.cache-primary-key }}
       - run: bash tools/red-first.sh --base "origin/$BASE_REF"

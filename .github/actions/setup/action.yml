@@ -1,0 +1,43 @@
+name: setup
+description: Node, node_modules and heph for the jobs of app.yml
+
+inputs:
+  node-version:
+    description: The Node version of the job
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    # red-first.yml has the same three steps and shares the cache of Node 24.
+    # No install script runs: esbuild gets its native binary from the package @esbuild/linux-x64.
+    # The key has the Node version, because npm 10 and npm 11 write a different node_modules/.package-lock.json, which heph hashes.
+    # It has package.json, because only npm ci finds that it does not agree with the lock file.
+    # The save comes before any test can change node_modules.
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: modules
+      with:
+        path: node_modules
+        key: node_modules-no-scripts-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --ignore-scripts
+    - if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: ${{ steps.modules.outputs.cache-primary-key }}
+    # The version comes from .hephconfig. A new version needs its new checksum here (SHA-256 of heph_linux_amd64).
+    - shell: bash
+      env:
+        HEPH_SHA256: 3e4eb450f70f47373d821c91c3eb800e85d69dae10d50ccea50af99e8a484b8e
+      run: |
+        version=$(sed -n 's/^version: //p' .hephconfig)
+        mkdir "$RUNNER_TEMP/heph"
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/heph/heph" "https://github.com/hephbuild/heph-artifacts-v1/releases/download/$version/heph_linux_amd64"
+        echo "$HEPH_SHA256  $RUNNER_TEMP/heph/heph" | sha256sum --check
+        chmod +x "$RUNNER_TEMP/heph/heph"
+        echo "$RUNNER_TEMP/heph" >> "$GITHUB_PATH"

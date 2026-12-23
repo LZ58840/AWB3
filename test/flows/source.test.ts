@@ -1,11 +1,11 @@
 // Plan 7.3 step 5, the source rule R7: the author must write a top-level comment before the deadline (legacy A4).
-import { redis } from '@devvit/web/server';
+import { reddit, redis } from '@devvit/web/server';
 import type { T3 } from '@devvit/web/shared';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
 import { A4 } from '../core/appendix';
 import { createSim, type Sim } from '../sim/sim';
-import { BAD_RESOLUTION, comment, HOUR, MINUTE, recordOf, REMOVAL, SUB, test } from './helpers';
+import { BAD_RESOLUTION, comment, deferred, HOUR, MINUTE, recordOf, REMOVAL, SUB, test } from './helpers';
 
 const source = { mode: 'enforce', sourceComment: true, sourceHours: 1 };
 const queued = async () => (await redis.zRange('due', 0, -1, { by: 'rank' })).map(({ member }) => member);
@@ -95,6 +95,42 @@ test('no action at the deadline when the source rule is off then', async (fx) =>
   await sim.advance('61m');
   expect(sim.actions(post.id)).toEqual([]);
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'skip', reason: 'rule-off' }));
+});
+
+test('no action at the deadline when the flair is a skip flair then; a removal that already began is still finished', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { ...source, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const exempt = await sim.submit({ flair: 'Desktop' });
+  const begun = await sim.submit({ flair: 'Desktop' });
+  const lost = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('5m');
+  expect(await queued()).toEqual([`src:${exempt.id}`, `src:${begun.id}`, `src:${lost.id}`]);
+  await sim.setFlair(exempt.id, 'Free');
+  const submit = reddit.submitComment.bind(reddit);
+  const dying = deferred();
+  vi.spyOn(reddit, 'submitComment').mockImplementation(async (options) => {
+    const reply = await submit(options);
+    if (options.id === lost.id) {
+      dying.resolve();
+      return new Promise(() => undefined); // the request dies before the app writes down the comment id
+    }
+    reply.distinguish = () => Promise.reject(new Error('HTTP 500')); // the attempt ends after its comment
+    return reply;
+  });
+  await sim.advance('55m', { only: [] }); // the deadline
+  void sim.runJob('tick');
+  await dying.promise;
+  for (const { id } of [begun, lost]) {
+    expect(sim.actions(id)).toEqual(REMOVAL(A4).slice(0, 1));
+    await sim.setFlair(id, 'Free');
+  }
+  await sim.advance('3m'); // the lease of 2 minutes runs out
+  for (const { id } of [begun, lost]) expect(sim.actions(id)).toEqual(REMOVAL(A4));
+  expect(sim.actions(exempt.id)).toEqual([]);
+  expect((await sim.audit()).filter((e) => (e as { postId?: string }).postId === exempt.id && (e as { kind?: string }).kind === 'src')).toEqual([
+    expect.objectContaining({ evt: 'skip', reason: 'flair-skip' }),
+  ]);
 });
 
 test('dry-run: the deadline gives a would-remove entry and no call', async (fx) => {

@@ -6,7 +6,7 @@ import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
 import { T0 } from '../sim/clock';
 import { createSim } from '../sim/sim';
-import { BAD_RESOLUTION, comment, infoText, MINUTE, recordOf, REMOVAL, SUB, test } from './helpers';
+import { BAD_RESOLUTION, comment, infoText, killAt, MINUTE, recordOf, REMOVAL, SUB, test } from './helpers';
 
 const small = { width: 1600, height: 1200, url: 'https://i.redd.it/abc123.png' };
 const rule = { mode: 'enforce', resolutionBad: true, minHorizontal: '1920x1080' };
@@ -28,6 +28,56 @@ test('an outage of 4 minutes does not drop a post: the retries wait 1 minute, th
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { new: { errors: 2 } } });
   expect(sim.modmail()).toEqual([]);
   expect((await sim.audit()).filter((entry) => (entry as { evt: string }).evt !== 'shadow')).toEqual([expect.objectContaining({ evt: 'decision', action: 'remove' })]); // no error entry
+});
+
+test('a skip ends the count of errors and image waits: after a flair change the post is checked with new counters, and an image that never ends does not hold it forever', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { ...rule, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const failing = await sim.submit({ flair: 'Free', images: [small] });
+  const outage = vi.spyOn(reddit, 'getPostById').mockRejectedValue(new Error('HTTP 503'));
+  await sim.advance('2m');
+  expect(await recordOf(sim, failing.id)).toMatchObject({ status: 'pending', items: { new: { errors: 2 } } });
+  outage.mockRestore();
+  const gallery = await sim.submit({ flair: 'Free', images: [{ width: 1920, height: 1080 }, { width: 1920, height: 1080 }] });
+  sim.world.posts.get(gallery.id)!.gallery[1] = { url: '', width: 0, height: 0, status: 2 };
+  await sim.advance('17m');
+  for (const { id } of [failing, gallery]) expect((await recordOf(sim, id))?.status).toBe('skipped:flair-skip');
+
+  await sim.setFlair(failing.id, 'Desktop');
+  vi.spyOn(reddit, 'getPostById').mockRejectedValueOnce(new Error('HTTP 503'));
+  await sim.advance('2m');
+  expect(sim.actions(failing.id)).toEqual(removal);
+  expect(await recordOf(sim, failing.id)).toMatchObject({ status: 'done', items: { new: { errors: 1 } } });
+
+  await sim.setFlair(gallery.id, 'Desktop');
+  await sim.advance('3m');
+  expect(await recordOf(sim, gallery.id)).toMatchObject({ status: 'skipped:flair-skip', items: { new: { mediaWaits: 3 } } }); // it waits for the image again
+  await sim.advance('4m');
+  expect((await recordOf(sim, gallery.id))?.status).toBe('skipped:flair-skip'); // the extra wait of 10 minutes, also again
+  await sim.advance('10m');
+  expect((await recordOf(sim, gallery.id))?.status).toBe('done');
+});
+
+test('a skip ends the count of kills: 2 kills, a skip, a flair change and 1 more kill do not stop the post', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { ...rule, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Free', images: [small] });
+  const kill = async () => {
+    const killed = killAt(reddit, 'getPostById');
+    void sim.runJob('tick');
+    await killed;
+    await sim.advance('3m', { only: [] }); // the lock and the lease run out
+  };
+  await kill();
+  await kill();
+  await sim.runJob('tick');
+  expect((await recordOf(sim, post.id))?.status).toBe('skipped:flair-skip');
+  await sim.setFlair(post.id, 'Desktop');
+  await kill();
+  await sim.runJob('tick');
+  expect(sim.actions(post.id)).toEqual(removal);
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { new: { kills: 1 } } });
 });
 
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {
