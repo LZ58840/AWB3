@@ -33,12 +33,11 @@ async function rateCandidates(post: Post, hours: number): Promise<RateCandidate[
 }
 
 // An image that is not valid yet: it would count if its status were valid (GalleryMediaStatus.VALID is 1).
-function hasPendingImages(post: Post, parent: Post | undefined, images: PostImage[]): boolean {
+function hasPendingImages(post: Post, source: Post | undefined, images: PostImage[]): boolean {
   // S2 (2026-11-15): an 8K PNG had, for some minutes, no gallery entry (single image) or entries with status 0 and no URL (gallery).
-  const source = post.crosspostParentId ? parent : post;
   if (source && IMAGE_POST_URL.test(source.url) && !NOT_PNG_OR_JPG.test(source.url) && (source.gallery.length === 0 || source.gallery.some((g) => g.status !== 1))) return true;
   const asValid = (p: Post): ImageSource => ({ url: p.url, crosspostParentId: p.crosspostParentId, gallery: p.gallery.map((g) => ({ ...g, status: 1 })) });
-  return postImages(asValid(post), parent && asValid(parent)).length > images.length;
+  return postImages(asValid(post), source && asValid(source)).length > images.length;
 }
 
 /**
