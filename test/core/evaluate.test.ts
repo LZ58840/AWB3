@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateQuick, skipReason } from '../../src/core/evaluate';
+import { evaluateQuick, stopReason } from '../../src/core/evaluate';
 import { renderComment } from '../../src/core/messages';
+import { effectiveMode } from '../../src/core/post';
 import { parseAspect } from '../../src/core/rules/aspectRatio';
-import type { SkipInput } from '../../src/core/evaluate';
-import type { Orientation, PostSnapshot, RateCandidate } from '../../src/core/types';
+import type { SkipInput, StopInput, StopReason } from '../../src/core/evaluate';
+import type { Config, Mode, Orientation, PostSnapshot, RateCandidate } from '../../src/core/types';
 import { A1, A2, A3 } from './appendix';
 import { cfg, img, state } from './helpers';
 
@@ -17,16 +18,18 @@ const post = (o: Partial<SkipInput> = {}): SkipInput => ({
   ...o,
 });
 
-// Plan 5.4 step 3 (R1). The order of the checks: app-account post, approved, skip "removed", skip "deleted",
-// effective mode off, except author, flair skip. The result is saved as the status `skipped:{reason}`.
-describe('skipReason', () => {
+const ask = (cfg: Config, mode: Mode, post: SkipInput): StopInput => ({ cfg, mode, post, appUserId: APP, removedByApp: false, factsOnly: false });
+const newStop = (c: Config, firstMode: Mode, p: SkipInput) => stopReason('new', ask(c, effectiveMode(c, firstMode), p));
+
+// Plan 5.4 step 3 (R1): each check, in the `new:` flow. The result is saved as the status `skipped:{reason}`.
+describe('stopReason: the checks', () => {
   it('does not skip an ordinary post', () => {
-    expect(skipReason(cfg(), 'enforce', post(), APP)).toBeUndefined();
-    expect(skipReason(cfg({ mode: 'dry-run' }), 'dry-run', post(), APP)).toBeUndefined();
+    expect(newStop(cfg(), 'enforce', post())).toBeUndefined();
+    expect(newStop(cfg({ mode: 'dry-run' }), 'dry-run', post())).toBeUndefined();
   });
 
   it('skips a post of the app account', () => {
-    expect(skipReason(cfg(), 'enforce', post({ authorId: APP }), APP)).toBe('app-post');
+    expect(newStop(cfg(), 'enforce', post({ authorId: APP }))).toBe('app-post');
   });
 
   // OD6: an app-account post is not skipped only when the canary setting is on AND the title starts with [canary].
@@ -36,54 +39,54 @@ describe('skipReason', () => {
     ['the title has no prefix', true, 'fixture [canary]', 'app-post'],
     ['neither', false, 'fixture', 'app-post'],
   ])('canary exception: %s', (_name, canary, title, expected) => {
-    expect(skipReason(cfg({ canary }), 'enforce', post({ authorId: APP, title }), APP)).toBe(expected);
+    expect(newStop(cfg({ canary }), 'enforce', post({ authorId: APP, title }))).toBe(expected);
   });
 
   it('does not take a post with an unknown author for a post of the app', () => {
-    expect(skipReason(cfg(), 'enforce', post({ authorId: undefined }), APP)).toBeUndefined();
+    expect(newStop(cfg(), 'enforce', post({ authorId: undefined }))).toBeUndefined();
   });
 
   it('does not skip a post whose removedBy and removedByCategory are empty texts', () => {
-    expect(skipReason(cfg(), 'enforce', post({ removedBy: '', removedByCategory: '' }), APP)).toBeUndefined();
+    expect(newStop(cfg(), 'enforce', post({ removedBy: '', removedByCategory: '' }))).toBeUndefined();
   });
 
   it('skips an approved post', () => {
-    expect(skipReason(cfg(), 'enforce', post({ approved: true }), APP)).toBe('approved');
+    expect(newStop(cfg(), 'enforce', post({ approved: true }))).toBe('approved');
   });
 
   it('skips a removed post, but not an AutoMod-filtered one (AC6)', () => {
     const byMod = post({ removed: true, removedByCategory: 'moderator', removedBy: 'SomeMod' });
     const filtered = post({ removed: true, removedByCategory: 'automod_filtered' });
-    expect(skipReason(cfg(), 'enforce', byMod, APP)).toBe('removed');
-    expect(skipReason(cfg(), 'enforce', filtered, APP)).toBeUndefined();
+    expect(newStop(cfg(), 'enforce', byMod)).toBe('removed');
+    expect(newStop(cfg(), 'enforce', filtered)).toBeUndefined();
   });
 
   it('does not skip a removal by the legacy bot while the effective mode is dry-run (plan 5.2)', () => {
     const byLegacy = post({ removed: true, removedByCategory: 'moderator', removedBy: 'AnimewallpaperBot' });
-    expect(skipReason(cfg({ mode: 'dry-run' }), 'dry-run', byLegacy, APP)).toBeUndefined();
-    expect(skipReason(cfg({ mode: 'enforce' }), 'dry-run', byLegacy, APP)).toBeUndefined(); // first mode dry-run
-    expect(skipReason(cfg({ mode: 'enforce' }), 'enforce', byLegacy, APP)).toBe('removed');
+    expect(newStop(cfg({ mode: 'dry-run' }), 'dry-run', byLegacy)).toBeUndefined();
+    expect(newStop(cfg({ mode: 'enforce' }), 'dry-run', byLegacy)).toBeUndefined(); // first mode dry-run
+    expect(newStop(cfg({ mode: 'enforce' }), 'enforce', byLegacy)).toBe('removed');
   });
 
   it('gives "removed", not "deleted", when the removed flag is set and the category is deleted', () => {
     // Plan 5.2: isRemoved = removed || ...; the skip "removed" check comes before the skip "deleted" check.
-    expect(skipReason(cfg(), 'enforce', post({ removed: true, removedByCategory: 'deleted' }), APP)).toBe('removed');
+    expect(newStop(cfg(), 'enforce', post({ removed: true, removedByCategory: 'deleted' }))).toBe('removed');
   });
 
   it('skips a deleted post', () => {
-    expect(skipReason(cfg(), 'enforce', post({ removedByCategory: 'deleted' }), APP)).toBe('deleted');
-    expect(skipReason(cfg(), 'enforce', post({ removedByCategory: 'author' }), APP)).toBe('deleted');
+    expect(newStop(cfg(), 'enforce', post({ removedByCategory: 'deleted' }))).toBe('deleted');
+    expect(newStop(cfg(), 'enforce', post({ removedByCategory: 'author' }))).toBe('deleted');
   });
 
   it('skips when the effective mode is off: the mode now, or the mode at the first lease', () => {
-    expect(skipReason(cfg({ mode: 'off' }), 'enforce', post(), APP)).toBe('mode-off');
-    expect(skipReason(cfg({ mode: 'enforce' }), 'off', post(), APP)).toBe('mode-off');
+    expect(newStop(cfg({ mode: 'off' }), 'enforce', post())).toBe('mode-off');
+    expect(newStop(cfg({ mode: 'enforce' }), 'off', post())).toBe('mode-off');
   });
 
   it('skips an author in exceptAuthors, by exact name (legacy L§1.9)', () => {
     const c = cfg({ exceptAuthors: ['AutoModerator', 'Artist'] });
-    expect(skipReason(c, 'enforce', post(), APP)).toBe('except-author');
-    expect(skipReason(c, 'enforce', post({ authorName: 'artist' }), APP)).toBeUndefined();
+    expect(newStop(c, 'enforce', post())).toBe('except-author');
+    expect(newStop(c, 'enforce', post({ authorName: 'artist' }))).toBeUndefined();
   });
 
   it('skips a skip flair, and only that flair', () => {
@@ -92,21 +95,60 @@ describe('skipReason', () => {
       ['Desktop', ['horizontal']],
     ]);
     const c = cfg({ flairRules });
-    expect(skipReason(c, 'enforce', post({ flair: 'Other' }), APP)).toBe('flair-skip');
-    expect(skipReason(c, 'enforce', post({ flair: 'Desktop' }), APP)).toBeUndefined();
-    expect(skipReason(c, 'enforce', post({ flair: undefined }), APP)).toBeUndefined();
+    expect(newStop(c, 'enforce', post({ flair: 'Other' }))).toBe('flair-skip');
+    expect(newStop(c, 'enforce', post({ flair: 'Desktop' }))).toBeUndefined();
+    expect(newStop(c, 'enforce', post({ flair: undefined }))).toBeUndefined();
   });
 
-  it('gives the first reason in the order of the plan', () => {
-    const all = post({ authorId: APP, approved: true, removed: true, removedByCategory: 'moderator', authorName: 'Artist', flair: 'Other' });
-    const c = cfg({ mode: 'off', exceptAuthors: ['Artist'], flairRules: new Map([['Other', 'skip' as const]]) });
-    expect(skipReason(c, 'off', all, APP)).toBe('app-post');
-    expect(skipReason(c, 'off', { ...all, authorId: 't2_user' }, APP)).toBe('approved');
-    expect(skipReason(c, 'off', { ...all, authorId: 't2_user', approved: false }, APP)).toBe('removed');
-    expect(skipReason(c, 'off', { ...all, authorId: 't2_user', approved: false, removed: false, removedByCategory: 'deleted' }, APP)).toBe('deleted');
-    expect(skipReason(c, 'off', { ...all, authorId: 't2_user', approved: false, removed: false, removedByCategory: undefined }, APP)).toBe('mode-off');
-    expect(skipReason({ ...c, mode: 'enforce' }, 'enforce', { ...all, authorId: 't2_user', approved: false, removed: false, removedByCategory: undefined }, APP)).toBe('except-author');
-    expect(skipReason({ ...c, mode: 'enforce', exceptAuthors: [] }, 'enforce', { ...all, authorId: 't2_user', approved: false, removed: false, removedByCategory: undefined }, APP)).toBe('flair-skip');
+  // `src:` asked with `?? ''` before: the same, because no rule can have an empty flair (parseFlairRules).
+  it('src: skips a skip flair, and does not skip a post without a flair', () => {
+    const c = cfg({ sourceComment: { hours: 1 }, flairRules: new Map([['Other', 'skip' as const]]) });
+    expect(stopReason('src', ask(c, 'enforce', post({ flair: 'Other' })))).toBe('flair-skip');
+    expect(stopReason('src', ask(c, 'enforce', post({ flair: undefined })))).toBeUndefined();
+    expect(stopReason('src', ask(c, 'enforce', post({ flair: '' })))).toBeUndefined();
+  });
+});
+
+describe('stopReason: the reasons of each flow', () => {
+  // Every reason is true here. `CLEAR` makes one of them false.
+  const EVERY: StopInput = ask(
+    cfg({ exceptAuthors: ['Artist'], flairRules: new Map([['Other', 'skip' as const]]) }),
+    'off',
+    post({ authorId: APP, approved: true, removed: true, removedByCategory: 'deleted', flair: 'Other' }),
+  );
+  const repost = { mode: 'enforce' as const, reportOnly: false, months: 6, reportAt: 94, removeAt: 98, gate: 22, ncc: 0.8, minTiles: 85 };
+  const settings = (o: Partial<Config>) => (i: StopInput): StopInput => ({ ...i, cfg: { ...i.cfg, ...o } });
+  const facts = (o: Partial<SkipInput>) => (i: StopInput): StopInput => ({ ...i, post: { ...i.post, ...o } });
+  const CLEAR: Record<StopReason, (i: StopInput) => StopInput> = {
+    'app-post': facts({ authorId: 't2_user' }),
+    approved: facts({ approved: false }),
+    removed: facts({ removed: false }),
+    deleted: facts({ removedByCategory: undefined }),
+    'mode-off': (i) => ({ ...i, mode: 'enforce' }),
+    'rule-off': settings({ sourceComment: { hours: 1 } }),
+    'repost-off': settings({ repost }),
+    'except-author': settings({ exceptAuthors: [] }),
+    'flair-skip': facts({ flair: 'Desktop' }),
+  };
+  /** The reasons that the flow gives one after the other, when each one that it gave becomes false. */
+  const reasons = (flow: Parameters<typeof stopReason>[0], more: Partial<StopInput> = {}): StopReason[] => {
+    const given: StopReason[] = [];
+    let input = { ...EVERY, ...more };
+    for (let reason = stopReason(flow, input); reason && !given.includes(reason); reason = stopReason(flow, input)) {
+      given.push(reason);
+      input = CLEAR[reason](input);
+    }
+    return given;
+  };
+
+  it.each([
+    ['new', ['mode-off', 'app-post', 'approved', 'removed', 'deleted', 'except-author', 'flair-skip'], ['approved', 'removed', 'deleted']],
+    ['src', ['approved', 'removed', 'deleted', 'mode-off', 'rule-off', 'flair-skip'], ['approved', 'removed', 'deleted']],
+    ['rp', ['deleted', 'removed', 'repost-off', 'mode-off'], ['deleted', 'removed']],
+  ] as const)('%s: every reason in its order, only the facts for an action that began, and no "removed" for a removal of the app', (flow, all, onlyFacts) => {
+    expect(reasons(flow)).toEqual(all);
+    expect(reasons(flow, { factsOnly: true })).toEqual(onlyFacts);
+    expect(reasons(flow, { removedByApp: true })).toEqual(all.filter((r) => r !== 'removed'));
   });
 });
 

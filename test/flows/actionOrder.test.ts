@@ -87,9 +87,39 @@ for (const kind of ['new', 'src'] as const) {
     const search = vi.spyOn(reddit, 'getComments');
     await sim.advance('3m');
     expect(await skips(sim, kind)).toEqual(['removed']);
-    expect(search).toHaveBeenCalledTimes(kind === 'src' ? 1 : 0); // src: looks for the comment first, because a setting must not stop a removal that began
+    expect(search).toHaveBeenCalledTimes(1); // it looks for the comment first, because a setting must not stop a removal that began
   });
 }
+
+test('new: a removal that is killed in the comment call, then the flair becomes a skip flair: the retry finds the comment and finishes the removal', async (fx) => {
+  const { sim, inst, post } = await killedRemoval(fx, 'new', 'comment');
+  inst.set({ flairRules: 'Free: skip' });
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('3m');
+  expect(types(sim.actions(post.id))).toEqual(['comment', 'distinguish', 'lock', 'remove']);
+});
+
+test('src: a removal that is killed in the comment call, then a mod removes the comment and sets a skip flair: the post stays', async (fx) => {
+  const { sim, inst, post } = await killedRemoval(fx, 'src', 'comment');
+  const [comment] = await reddit.getComments({ postId: post.id }).all();
+  sim.world.comments.get(comment!.id)!.removed = true;
+  inst.set({ flairRules: 'Free: skip' });
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('3m');
+  expect(types(sim.actions(post.id))).toEqual(['comment']);
+  expect(await skips(sim, 'src')).toEqual(['flair-skip']);
+});
+
+test('src: a removal that is killed in the comment call, then a mod removes the comment as spam and sets a skip flair: the post stays', async (fx) => {
+  const { sim, inst, post } = await killedRemoval(fx, 'src', 'comment');
+  const [comment] = await reddit.getComments({ postId: post.id }).all();
+  Object.assign(sim.world.comments.get(comment!.id)!, { removed: false, spam: true }); // Reddit marks a post like this (world.ts); for a comment it is not measured
+  inst.set({ flairRules: 'Free: skip' });
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('3m');
+  expect(types(sim.actions(post.id))).toEqual(['comment']);
+  expect(await skips(sim, 'src')).toEqual(['flair-skip']);
+});
 
 test('a removal of new: that began and stops for an approval queues no rp: item', async (fx) => {
   const { sim, post } = await killedRemoval(fx, 'new', 'distinguish');
@@ -117,7 +147,7 @@ test('rp: a report that is killed in the comment call, then the repost check goe
   expect(sim.actions(again.id)).toEqual(REPORT(text));
 });
 
-// ---- two reasons to stop: the first of the flow is written down (for `new:` see skipReason in test/core/evaluate.test.ts)
+// ---- two reasons to stop: the first of the flow is written down (for `new:` see stopReason in test/core/evaluate.test.ts)
 
 type Change = (sim: Sim, post: Post, inst: Installation) => unknown;
 const approve: Change = (sim, { id }) => sim.approve(id);

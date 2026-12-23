@@ -5,7 +5,7 @@ import { context, reddit } from '@devvit/web/server';
 import type { ModAction, Post } from '@devvit/web/server';
 import type { T3 } from '@devvit/web/shared';
 import { isAlive } from '../core/post';
-import { getPost, inBatches } from './moderate';
+import { getPost, inBatches } from './reddit';
 import { readConfig } from './settings';
 import { loadPosts, recentAudit, type AuditEntry } from './store';
 
