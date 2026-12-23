@@ -117,7 +117,7 @@ test('rp: a report that is killed in the comment call, then the repost check goe
   expect(sim.actions(again.id)).toEqual(REPORT(text));
 });
 
-// ---- two reasons to stop: the first of the flow is written down (for `new:` see skipReason in test/core/evaluate.test.ts)
+// ---- two reasons to stop: the first of the flow is written down (for `new:` see stopReason in test/core/evaluate.test.ts)
 
 type Change = (sim: Sim, post: Post, inst: Installation) => unknown;
 const approve: Change = (sim, { id }) => sim.approve(id);

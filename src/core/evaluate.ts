@@ -53,11 +53,11 @@ const FACTS: StopReason[] = ['approved', 'removed', 'deleted'];
 
 /** The reasons of each flow. The first one that is true is written down, so the order counts. */
 const REASONS = {
-  // Mode off is first: the app then writes nothing about the post, whatever else is true.
+  // Mode off is first: the app then keeps only the status of the post (no audit entry, no log line, no author data), whatever else is true.
   new: ['mode-off', 'app-post', 'approved', 'removed', 'deleted', 'except-author', 'flair-skip'],
   // No app-post and no except-author: only a post that passed `new:` gets a source check. An author who is exempt since then is still checked.
   src: ['approved', 'removed', 'deleted', 'mode-off', 'rule-off', 'flair-skip'],
-  // No approved: such a post is stored and not searched. No app-post, except-author and flair-skip: the index holds every image post that is alive (D12).
+  // No approved: such a post is stored and not searched (for an action that began, `finishBegun` asks it). No app-post, except-author and flair-skip: the index holds every image post that is alive (D12).
   // Deleted is before removed, unlike in the other flows: the status in the post record has always been this one.
   rp: ['deleted', 'removed', 'repost-off', 'mode-off'],
 } satisfies Record<string, StopReason[]>;
