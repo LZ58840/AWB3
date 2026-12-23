@@ -37,8 +37,8 @@ PRIVATE = "test/fixtures/private/**"  # local only, gitignored
 SRC = [glob("src/**"), file("devvit.json")]
 CORE = [glob("src/core/**")]
 
-# Every test target gets all helpers and fixtures: some tests make one case per file of a folder, so a missing file would drop a test and still pass.
-HELPERS = [glob("test/**/*.ts", exclude = ["test/**/*.test.ts", PRIVATE]), glob("test/fixtures/**", exclude = [PRIVATE])]
+# Every test target gets all of test/ but the tests: some tests make one case per file of a folder, so a missing file would drop a test and still pass.
+HELPERS = [glob("test/**", exclude = ["test/**/*.test.ts", "**/__pycache__/**", PRIVATE])]
 
 # `node --run` runs a script of package.json, so each command has one definition. `cpu` is what the target reserves; it is not hashed.
 def node(name, run, deps, out, labels, cpu = 1, hash_deps = [], **kwargs):
@@ -57,7 +57,7 @@ def node(name, run, deps, out, labels, cpu = 1, hash_deps = [], **kwargs):
     )
 
 # The sandbox has only the test files of the target, so vitest needs no file filter. The JSON report names each test that ran.
-# The sandbox has no CI variable, so vitest would accept .only. That skips tests and still passes.
+# The sandbox has no CI variable. Without CI=1, vitest accepts .only, which skips tests, and writes a snapshot that is missing. Both would pass.
 def vitest(name, tests, srcs, part, script = "test", flags = "", cpu = 1, env = {}):
     node(
         name,
@@ -66,7 +66,7 @@ def vitest(name, tests, srcs, part, script = "test", flags = "", cpu = 1, env = 
         out = name + ".json",
         labels = ["test", "ci", part],
         cpu = cpu,
-        env = dict({"NO_COLOR": "1"}, **env),
+        env = dict({"NO_COLOR": "1", "CI": "1"}, **env),
     )
 
 # Each test file is in exactly one group. A file that no group names runs in test_misc, so a new file needs no BUILD edit.
@@ -128,7 +128,7 @@ CODE = [
 node("typecheck", ["node --run typecheck", "echo ok > $OUT"], CODE, "typecheck.txt", ["ci", "ci_static"])
 
 # oxlint reads .gitignore up to the root of the checkout, and .heph/.gitignore ignores every sandbox. Without --no-ignore=vcs it checks nothing and passes.
-node("lint_ts", ["node_modules/.bin/oxlint --no-ignore=vcs --ignore-pattern node_modules", "echo ok > $OUT"], CODE + [file(".oxlintrc.json")], "lint_ts.txt", ["ci", "ci_static"])
+node("lint_ts", ["node_modules/.bin/oxlint --no-ignore=vcs --ignore-pattern node_modules", "echo ok > $OUT"], CODE + [glob("**/.oxlintrc.json", exclude = ["node_modules/**", ".*/**"])], "lint_ts.txt", ["ci", "ci_static"])
 
 # --preserve-symlinks: node_modules holds links here, and without the flag the bundle gets the path of this checkout.
 node("build", ["node --run build -- --preserve-symlinks"], SRC, ["dist/server/index.cjs", "dist/server/index.cjs.map"], ["ci", "ci_static"], codegen = "copy")
@@ -147,6 +147,7 @@ target(
     run = 'node_modules/.bin/devvit playtest "$@"',
 )
 
+# A failed run keeps its log in .heph/failures, and the log can name private files: never upload or share .heph from this computer.
 # The private data has 1.3 GB, so the target links it, as it does node_modules. This probe hashes it, and its output shows no file name.
 PRIVATE_DIR = '"${WORKSPACE_ROOT%%/.heph/sandbox/*}/test/fixtures/private"'
 target(

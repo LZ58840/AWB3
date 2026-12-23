@@ -14,7 +14,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 head=$(git rev-parse --show-toplevel)
 git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "red-first: unknown ref '$base' (git fetch it first)" >&2; exit 2; }
 
-# Everything that decides which tests exist. An ignored file is no part of a pull request, but vitest would still run an ignored test.
+# Everything that decides which tests exist (add a file here when vitest.config.ts imports it). An ignored file is no part of a pull request, but vitest would still run an ignored test.
 inputs=(src test tools devvit.json package.json package-lock.json tsconfig.json vitest.config.ts)
 untracked=$(git -C "$head" ls-files --others --exclude-standard -- "${inputs[@]}")
 tests=$(git -C "$head" ls-files --others -- ':(glob)test/**/*.test.ts')

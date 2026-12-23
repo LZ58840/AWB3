@@ -45,7 +45,7 @@ target(
     labels = ["ci", "ci_static"],
     deps = [
         glob("**/*.{py,pyi,ipynb}", exclude = ["node_modules/**", ".*/**", "tools/.venv/**", "dist/**", "coverage/**", "spike-images/**", "test/fixtures/private/**"], abs = True),
-        file("ruff.toml", abs = True),
+        glob("**/{ruff.toml,.ruff.toml,pyproject.toml}", exclude = ["node_modules/**", ".*/**", "tools/.venv/**"], abs = True),
     ],
     hash_deps = [":venv"],
     runtime_pass_env = ["PATH"],
