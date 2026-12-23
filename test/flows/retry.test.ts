@@ -7,6 +7,7 @@ import { app } from '../../src/server/app';
 import { T0 } from '../sim/clock';
 import { createSim } from '../sim/sim';
 import { BAD_RESOLUTION, comment, infoText, killAt, MINUTE, recordOf, REMOVAL, SUB, test } from './helpers';
+import { repostSim, VALLEY } from './repostSupport';
 
 const small = { width: 1600, height: 1200, url: 'https://i.redd.it/abc123.png' };
 const rule = { mode: 'enforce', resolutionBad: true, minHorizontal: '1920x1080' };
@@ -78,6 +79,28 @@ test('a skip ends the count of kills: 2 kills, a skip, a flair change and 1 more
   await sim.runJob('tick');
   expect(sim.actions(post.id)).toEqual(removal);
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { new: { kills: 1 } } });
+});
+
+test('a repost check that only stored the post ends its count of errors: after a flair change it starts with new counters', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Free', images: [VALLEY] });
+  // The app reads the post once for each item of a tick: `new:` first, then `rp:`.
+  const read = reddit.getPostById.bind(reddit);
+  const failRepost = (times: number) => {
+    const spy = vi.spyOn(reddit, 'getPostById').mockImplementationOnce(read);
+    for (let i = 0; i < times; i++) spy.mockRejectedValueOnce(new Error('HTTP 503'));
+  };
+  failRepost(2);
+  await sim.advance('2m');
+  expect((await recordOf(sim, post.id))?.items.rp).toMatchObject({ errors: 2 });
+  await sim.advance('16m');
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'skipped:flair-skip', repost: { status: 'indexed' } });
+
+  await sim.setFlair(post.id, 'Desktop');
+  failRepost(1);
+  await sim.advance('3m');
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', repost: { status: 'done' }, items: { rp: { errors: 1 } } });
 });
 
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {
