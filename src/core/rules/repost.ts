@@ -14,6 +14,7 @@ function wholeMonths(from: number, to: number): number {
 
 /** The age text of a match, as legacy `get_time_since`: the first non-zero unit of month, day, hour, minute. */
 export function repostAgeText(from: number, to: number): string {
+  if (Number.isNaN(from)) return 'at an unknown time';
   const seconds = Math.floor((to - from) / 1000);
   const units: [number, string][] = [
     [wholeMonths(from, to), 'month'],
