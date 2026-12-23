@@ -125,7 +125,8 @@ test('a source removal whose comment call failed, and nothing changes: the retry
 
 test('a report that failed between its comment and the removal of it, then a source removal whose comment call failed: the post stays when the author adds the source', async (fx) => {
   const { sim } = repostSim(fx, { sourceComment: true, sourceHours: 0.5 });
-  await sim.submit({ images: [VALLEY] });
+  const first = await sim.submit({ images: [VALLEY] });
+  await sim.comment(first.id, first.author, 'Source: https://example.com');
   await sim.advance('2m');
   const post = await sim.submit({ images: [VALLEY_AGAIN], delivery: 'drop' }); // the sweep finds it at its source deadline: both checks run in one outage
   await sim.advance('30m', { only: ['tick'] });
@@ -136,8 +137,9 @@ test('a report that failed between its comment and the removal of it, then a sou
   await sim.runJob('tick');
   expect(comment).toHaveBeenCalledTimes(2);
   expect(types(sim, post)).toEqual(['comment', 'distinguish']);
-  outage();
   await sim.comment(post.id, post.author, 'Source: https://example.com');
+  await sim.advance('1m', { only: ['tick'] }); // the retry of the report fails too, so its comment is still there at the retry of the source check
+  outage();
   await sim.advance('20m', { only: ['tick'] });
   expect(types(sim, post)).toEqual(STEPS.report);
 });
