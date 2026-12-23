@@ -23,6 +23,6 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: github-actions # the actions in .github/workflows are pinned to a commit; this keeps the pins and their version comments current
-    directory: /
+    directories: [/, /.github/actions/setup] # `/` covers .github/workflows, but not a local action
     schedule:
       interval: weekly

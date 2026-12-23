@@ -8,7 +8,8 @@
 #   heph run //:calibration                the private S9 data, only on the owner's computer
 # Run `npm ci` first. For the edit-and-test loop, keep `npm run test:watch`.
 #
-# Each `ci` target has one part label (ci_flows, ci_props, ci_rest or ci_static), so that GitHub can run the parts in parallel jobs.
+# Each `ci` target has one part label (ci_flows, ci_props, ci_rest or ci_static), and GitHub runs the parts in parallel jobs
+# (.github/workflows/app.yml).
 #
 # node_modules is not an input. It has 27k files, and a copy into a sandbox takes about 3 s per run.
 # Each node target links the installed tree into its sandbox instead. This needs the heph home at
@@ -77,7 +78,7 @@ FLOWS_REPOST_PARTS = [t for t in TESTS if t.startswith("test/flows/repost") and 
 FLOWS_REST = [t for t in TESTS if t.startswith("test/flows/") and not t.startswith("test/flows/repost")]
 CORE_AND_IMAGE = [t for t in TESTS if t.startswith(("test/core/", "test/image/")) and t not in CASCADE]
 REPLAY = [t for t in TESTS if t.startswith("test/replay/")]
-PROPS = {"sequences": (20261207, 200), "repost": (20261122, 100)}  # name: (first seed, runs in total)
+PROPS = {"sequences": (20261207, 200), "repost": (20261122, 200)}  # name: (first seed, runs in total)
 TOOLS = ["calibrate", "organize-pairs", "legacy-settings"]
 RED_FIRST = ["test/tools/red-first.test.ts"]
 

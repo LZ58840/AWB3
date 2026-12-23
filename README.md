@@ -187,7 +187,7 @@ Requirements: Node.js 22 or later. Run `npm ci` first.
 ## Testing
 The tests run against a simulated Reddit in `test/sim`. It simulates posts, comments, the mod log, mod mail, Redis, and the clock. The default tests call no real Reddit API. No test has a manual step.
 - A pull request must add a test that fails without the change (CI check `red-first`). To run it before a push: `heph run //:red_first -- --base origin/main`. The label `no-behavior` skips this check.
-- CI (`.github/workflows/app.yml`) runs lint, typecheck, and the tests on Node.js 22 and 24. It requires 90% coverage of `src/core`.
+- CI (`.github/workflows/app.yml`) runs the targets of `heph run ci //...` in parallel jobs and keeps the heph cache between runs. The tests run on Node.js 22 and 24, with 90% coverage of `src/core`. Lint, typecheck, build, the release replay, and the Python checks run once, on Node.js 24. The job `checks` fails when one of these jobs does not pass.
 
 ## Contact
 Send a modmail to the moderators of [r/Animewallpaper](https://reddit.com/message/compose/?to=/r/Animewallpaper) or [r/AnimePhoneWallpapers](https://reddit.com/message/compose/?to=/r/AnimePhoneWallpapers). The author of AWB3 is the Reddit user u/LZ58840. The terms and the privacy policy are in `TERMS.md` and `PRIVACY.md`.

@@ -12,7 +12,7 @@ const script = join(root, 'tools/red-first.sh');
 
 // GIT_* is removed: a git hook that runs `npm test` would point the child git at the real repo. VITEST*, TEST and FORCE_COLOR are
 // removed so the vitest inside each case does not think it runs in a worker. NODE_V8_COVERAGE is removed so that it does not
-// write into the coverage data of the outer run (CI runs this file with coverage on).
+// write into the coverage data of the outer run (`npm test -- --coverage.enabled`).
 const env: NodeJS.ProcessEnv = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|VITEST|TEST$|FORCE_COLOR$|NODE_V8_COVERAGE$)/.test(key))),
   NO_COLOR: '1',
