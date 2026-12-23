@@ -21,13 +21,14 @@ export function resume({ state }: Run, post: Post): boolean {
 /**
  * An attempt that was killed in the comment call may have left a comment on the post: take it as the comment of the item. Asks Reddit only after
  * such a kill. A comment of another item is not taken: a report leaves one, and a source removal must not begin because of it.
+ * Nor is a comment that a mod removed: it tells nobody that the post is removed.
  * True when the item has a comment on the post, found now or known before.
  * shortcut: a comment of another item that also lost its id is still taken; compare the texts if that is ever seen.
  */
 export async function findLostComment({ rec, state, appUserId, save }: Run, post: Post): Promise<boolean> {
   if (state.replyingAt !== undefined && state.commentId === undefined) {
     const comments = await reddit.getComments({ postId: post.id, depth: 1, sort: 'new', limit: 100 }).all();
-    const found = comments.find((c) => c.authorId === appUserId && !Object.values(rec.items).some(({ commentId }) => commentId === c.id));
+    const found = comments.find((c) => c.authorId === appUserId && !c.removed && !Object.values(rec.items).some(({ commentId }) => commentId === c.id));
     if (found) {
       state.commentId = found.id;
       await save();

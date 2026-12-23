@@ -205,8 +205,8 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, s
 
 /**
  * The `rp:` item (plan 5.4). Each attempt does one image: fetch, features, search, store; the attempt after the last image concludes. The post is
- * searched, and acted on, only when `new:` passed it (no skip reason, no failed rule) and the repost mode is on; every other alive image post is only
- * stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for an action that began: that one is finished.
+ * searched, and acted on, only when `new:` passed it (no skip reason, no failed rule), the repost mode is on, and it has no approval and
+ * no skip flair now; every other alive image post is only stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for an action that began: that one is finished.
  */
 export async function moderateRepost(run: Run): Promise<Outcome> {
   const { item, cfg, appUserId, rec, state } = run;
