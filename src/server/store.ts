@@ -87,7 +87,7 @@ export async function lease(item: Item, now: number): Promise<number | undefined
 /**
  * Ends a lease: removes the item, or, with `retryAt`, makes it due again then. Only if its score is still the lease score:
  * another score means that a trigger put the item back during the work, and the item stays for another look. A transaction that
- * another client aborts is tried again; after 5 tries the lease ends by itself, and the guards of the flows (`status` done, `action`) see to it that the second run changes nothing.
+ * another client aborts is tried again; after 5 tries the lease ends by itself, and the guards of the flows (`status` done, `action`, `error`) see to it that the second run changes nothing.
  */
 export async function release(item: Item, leased: number, retryAt?: number): Promise<void> {
   const member = memberOf(item);

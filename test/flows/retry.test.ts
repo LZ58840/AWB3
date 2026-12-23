@@ -163,7 +163,7 @@ test('a source check that is given up while the flair changes stays so: the item
   await sim.setFlair(post.id, 'Desktop');
   await sim.advance('20m');
   expect(sim.actions(post.id)).toEqual([]);
-  expect(await recordOf(sim, post.id)).toMatchObject({ items: { src: { errors: 3, error: 'HTTP 503' } } });
+  expect(await recordOf(sim, post.id)).toMatchObject({ items: { src: { leases: 5, errors: 3, error: 'HTTP 503' } } }); // the skip, 3 errors, and the queued run that does nothing
 });
 
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {
