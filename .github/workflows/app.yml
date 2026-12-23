@@ -4,7 +4,7 @@ name: app
 # No path filter here: `checks` is a required check, and it must report a result for every pull request.
 on:
   push:
-    branches: [main]
+    branches: [main, build/ci-trial-base]
   pull_request:
 
 permissions:
