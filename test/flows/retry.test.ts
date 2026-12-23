@@ -7,6 +7,7 @@ import { app } from '../../src/server/app';
 import { T0 } from '../sim/clock';
 import { createSim } from '../sim/sim';
 import { BAD_RESOLUTION, comment, infoText, killAt, MINUTE, recordOf, REMOVAL, SUB, test } from './helpers';
+import { repostSim, VALLEY } from './repostSupport';
 
 const small = { width: 1600, height: 1200, url: 'https://i.redd.it/abc123.png' };
 const rule = { mode: 'enforce', resolutionBad: true, minHorizontal: '1920x1080' };
@@ -78,6 +79,91 @@ test('a skip ends the count of kills: 2 kills, a skip, a flair change and 1 more
   await sim.runJob('tick');
   expect(sim.actions(post.id)).toEqual(removal);
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { new: { kills: 1 } } });
+});
+
+test('a repost check that only stored the post ends its count of errors: after a flair change it starts with new counters', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { sim } = repostSim(fx, { flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Free', images: [VALLEY] });
+  // The app reads the post once for each item of a tick: `new:` first, then `rp:`.
+  const read = reddit.getPostById.bind(reddit);
+  const failRepost = (times: number) => {
+    const spy = vi.spyOn(reddit, 'getPostById').mockImplementationOnce(read);
+    for (let i = 0; i < times; i++) spy.mockRejectedValueOnce(new Error('HTTP 503'));
+  };
+  failRepost(2);
+  await sim.advance('2m');
+  expect((await recordOf(sim, post.id))?.items.rp).toMatchObject({ errors: 2 });
+  await sim.advance('16m');
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'skipped:flair-skip', repost: { status: 'indexed' } });
+
+  await sim.setFlair(post.id, 'Desktop');
+  failRepost(1);
+  await sim.advance('3m');
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', repost: { status: 'done' }, items: { rp: { errors: 1 } } });
+});
+
+test('a source check that stopped for a skip flair ends its count of errors: after a flair change it starts with new counters', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', sourceComment: true, sourceHours: 1, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('59m');
+  await sim.setFlair(post.id, 'Free');
+  const failRead = (times: number) => {
+    const spy = vi.spyOn(reddit, 'getPostById');
+    for (let i = 0; i < times; i++) spy.mockRejectedValueOnce(new Error('HTTP 503'));
+  };
+  failRead(2);
+  await sim.advance('20m');
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'skip', reason: 'flair-skip' }));
+
+  await sim.setFlair(post.id, 'Desktop');
+  failRead(1);
+  await sim.advance('3m');
+  expect(sim.actions(post.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'lock', 'remove']);
+  expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', items: { src: { errors: 1 } } });
+});
+
+test('a source check that a flair change started again and that was given up stays so: the next flair change does not remove the post', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', sourceComment: true, sourceHours: 1, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('59m');
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('5m');
+  const outage = vi.spyOn(reddit, 'getPostById').mockRejectedValue(new Error('HTTP 503'));
+  await sim.setFlair(post.id, 'Desktop');
+  await sim.advance('20m');
+  outage.mockRestore();
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'error' }));
+  await sim.setFlair(post.id, 'Mobile');
+  await sim.advance('3m');
+  expect(sim.actions(post.id)).toEqual([]);
+});
+
+test('a source check that is given up while the flair changes stays so: the item that the change queued does not remove the post', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', sourceComment: true, sourceHours: 1, flairRules: 'Free: skip\nDesktop: horizontal' });
+  const post = await sim.submit({ flair: 'Desktop' });
+  await sim.advance('59m');
+  await sim.setFlair(post.id, 'Free');
+  await sim.advance('5m');
+  // Three reads fail, and the flair changes during the third. Then Reddit works again.
+  const failed = async () => { throw new Error('HTTP 503'); };
+  vi.spyOn(reddit, 'getPostById')
+    .mockImplementationOnce(failed)
+    .mockImplementationOnce(failed)
+    .mockImplementationOnce(async () => {
+      await sim.setFlair(post.id, 'Mobile');
+      return failed();
+    });
+  await sim.setFlair(post.id, 'Desktop');
+  await sim.advance('20m');
+  expect(sim.actions(post.id)).toEqual([]);
+  expect(await recordOf(sim, post.id)).toMatchObject({ items: { src: { leases: 5, errors: 3, error: 'HTTP 503' } } }); // the skip, 3 errors, and the queued run that does nothing
 });
 
 test('3 errors in a row still stop the post, 17 minutes after the first: status error, an audit entry and one alert', async (fx) => {

@@ -87,7 +87,7 @@ export async function lease(item: Item, now: number): Promise<number | undefined
 /**
  * Ends a lease: removes the item, or, with `retryAt`, makes it due again then. Only if its score is still the lease score:
  * another score means that a trigger put the item back during the work, and the item stays for another look. A transaction that
- * another client aborts is tried again; after 5 tries the lease ends by itself, and the guards of the flows (`status` done, `action`) see to it that the second run changes nothing.
+ * another client aborts is tried again; after 5 tries the lease ends by itself, and the guards of the flows (`status` done, `action`, `error`) see to it that the second run changes nothing.
  */
 export async function release(item: Item, leased: number, retryAt?: number): Promise<void> {
   const member = memberOf(item);
@@ -172,6 +172,8 @@ export interface ItemState {
   removed?: boolean;
   /** The one extra wait after `media-timeout` (10 minutes) has been given. */
   mediaExtended?: boolean;
+  /** `src:` only: a skip flair ended the check. A flair change starts it again. */
+  flairSkipped?: boolean;
 }
 export const newItemState = (): ItemState => ({ open: false, leases: 0, kills: 0, errors: 0, mediaWaits: 0 });
 
@@ -202,7 +204,7 @@ export interface RepostRecord {
    * its check later) starts again when the check is due, so that all its images are searched.
    */
   searched?: boolean;
-  /** None while the item runs. `indexed`: stored, not searched. `done`: searched. `repost-skipped`: the fetch failed 3 times. */
+  /** None while the item runs. `indexed`: stored, and not acted on (not searched, or searched under a skip flair). `done`: searched and decided. `repost-skipped`: the fetch failed 3 times. */
   status?: 'done' | 'indexed' | 'error' | 'repost-skipped' | `skipped:${string}`;
 }
 

@@ -160,7 +160,7 @@ async function finishBegun(run: Run, post: Post, removedByApp: boolean): Promise
  * a removal (report only off and a similarity at the removal limit) or a report. The decision is kept before the first call, so that a retry, or a
  * give-up, goes on with it whatever the settings are then.
  */
-async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, searched: boolean): Promise<Outcome> {
+async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, acts: boolean): Promise<Outcome> {
   const { cfg, rec, state } = run;
   const repost = cfg.repost!;
   const progress = rec.repost!;
@@ -170,7 +170,7 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, s
     await record(run, { evt: 'repost', rules: action === 'none' ? [] : ['repost'], action, ...more });
     return {};
   };
-  if (!searched) return finish('indexed', 'none', { reason: 'index-only' });
+  if (!acts) return finish('indexed', 'none', { reason: 'index-only' });
 
   const ids = [...new Set(progress.matches.map(({ matchPostId }) => matchPostId))];
   const loaded = await inBatches(ids, getPost);
@@ -205,16 +205,16 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, s
 
 /**
  * The `rp:` item (plan 5.4). Each attempt does one image: fetch, features, search, store; the attempt after the last image concludes. The post is
- * searched, and acted on, only when `new:` passed it (no skip reason, no failed rule) and the repost mode is on; every other alive image post is only
- * stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for an action that began: that one is finished.
+ * searched only when `new:` passed it (no skip reason, no failed rule), the repost mode is on, and it has no approval; it is acted on only when it
+ * also has no skip flair now. Every other alive image post is only stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for an action that began: that one is finished.
  */
 export async function moderateRepost(run: Run): Promise<Outcome> {
   const { item, cfg, appUserId, rec, state } = run;
   const mode = modeOf(cfg, rec, 'rp');
   const eligible = rec.status === 'done' && !rec.items.new?.rules?.length;
   const earlier = rec.repost;
-  // An item that did not search the post starts again when the post is checked now (a flair change gave a skipped post its check): one that only stored
-  // it, or one that runs and began without the check, so that its first images are searched too. It decides again: the none of its first run does not stay.
+  // An item that did not decide starts again when the post is checked now (a flair change gave a skipped post its check): one that only stored
+  // the post, or one that runs and began without the check, so that its first images are searched too. It decides again: the none of its first run does not stay.
   const unsearched = earlier?.status === undefined && earlier?.searched === false;
   const restart = (earlier?.status === 'indexed' || unsearched) && eligible && mode !== 'off';
   if (earlier?.status && !restart) return {};
@@ -232,7 +232,7 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   if ((await goneKind(item.postId)) === 'user') return stop('skipped:deleted');
   const post = await getPost(item.postId);
   if (!post) return stop('skipped:deleted');
-  const { removedByApp } = resume(run, post);
+  const removedByApp = resume(run, post);
   const asked = { cfg, mode, post: skipInput(post), appUserId, removedByApp };
   const fact = stopReason('rp', { ...asked, factsOnly: true }); // before the search for a lost comment: a closed post needs none
   if (fact) return stop(`skipped:${fact}`);
@@ -243,15 +243,17 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   const source = await loadSource(post);
   const images = imagesOf(post, source);
   const searched = eligible && !post.approved;
+  // A skip flair that came after `new:` passed the post: the app does not act on the post. It still searches, because the flair can go before the last image.
+  const acts = searched && cfg.flairRules.get(post.flair?.text ?? '') !== 'skip';
   const image = images[progress.next];
-  if (!image) return conclude(run, post, images, mode, searched);
+  if (!image) return conclude(run, post, images, mode, acts);
   progress.searched ??= eligible;
   // The image is done, used or not: the next attempt takes the next one, or concludes. Its matches and the count change together, so a retry never has a match twice.
   const done = async (found: RepostMatchRecord[] = []): Promise<Outcome> => {
     progress.matches.push(...found);
     progress.next += 1;
     await run.save();
-    return progress.next < images.length ? { retryAt: Date.now() } : conclude(run, post, images, mode, searched);
+    return progress.next < images.length ? { retryAt: Date.now() } : conclude(run, post, images, mode, acts);
   };
   const skip = async (reason: string): Promise<Outcome> => {
     await record(run, { evt: 'repost-image-skipped', reason: `${reason}, image #${image.n}` });

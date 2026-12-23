@@ -42,6 +42,7 @@ async function giveUp(item: Item, cfg: Config, rec: PostRecord, reason: string, 
   const state = rec.items[item.kind]!;
   state.open = false;
   state.error = reason;
+  state.flairSkipped = undefined; // given up: a flair change does not start it again
   if (item.kind === 'new') rec.status = 'error';
   else if (item.kind === 'rp') (rec.repost ??= { next: 0, matches: [] }).status = 'error';
   await settle({ item, cfg, rec, state, startedAt });
@@ -90,8 +91,9 @@ async function runItem(item: Item, cfg: Config, appUser: string, tick: Tick): Pr
     const flow = item.kind === 'rp' ? moderateRepost : item.kind === 'del' ? forgetPost : moderate;
     const { retryAt } = await flow({ item, cfg, appUserId: appUser, startedAt, rec, state, save, tick });
     state.open = false;
-    // A flair change can queue a skipped post again: it starts with new counters. Not while the item waits: the status is then still that of the earlier run.
-    if (item.kind === 'new' && retryAt === undefined && rec.status.startsWith('skipped:')) Object.assign(state, { errors: 0, kills: 0, mediaWaits: 0, mediaExtended: undefined });
+    // A flair change can queue a skipped post again, and its repost and source checks: each starts with new counters. Not while the item waits: the status is then still that of the earlier run.
+    const again = item.kind === 'new' ? rec.status.startsWith('skipped:') : item.kind === 'rp' ? rec.repost?.status === 'indexed' : state.flairSkipped;
+    if (again && retryAt === undefined) Object.assign(state, { errors: 0, kills: 0, mediaWaits: 0, mediaExtended: undefined });
     await (temporary ? dropPost(item.postId) : save());
     await release(item, leased, retryAt);
     return true;

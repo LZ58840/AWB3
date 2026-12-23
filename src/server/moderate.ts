@@ -33,12 +33,11 @@ async function rateCandidates(post: Post, hours: number): Promise<RateCandidate[
 }
 
 // An image that is not valid yet: it would count if its status were valid (GalleryMediaStatus.VALID is 1).
-function hasPendingImages(post: Post, parent: Post | undefined, images: PostImage[]): boolean {
+function hasPendingImages(post: Post, source: Post | undefined, images: PostImage[]): boolean {
   // S2 (2026-11-15): an 8K PNG had, for some minutes, no gallery entry (single image) or entries with status 0 and no URL (gallery).
-  const source = post.crosspostParentId ? parent : post;
   if (source && IMAGE_POST_URL.test(source.url) && !NOT_PNG_OR_JPG.test(source.url) && (source.gallery.length === 0 || source.gallery.some((g) => g.status !== 1))) return true;
   const asValid = (p: Post): ImageSource => ({ url: p.url, crosspostParentId: p.crosspostParentId, gallery: p.gallery.map((g) => ({ ...g, status: 1 })) });
-  return postImages(asValid(post), parent && asValid(parent)).length > images.length;
+  return postImages(asValid(post), source && asValid(source)).length > images.length;
 }
 
 /**
@@ -98,8 +97,9 @@ async function moderateNew(run: Run): Promise<Outcome> {
     return {};
   }
   rec.createdAt = post.createdAt.getTime();
-  const { begun, removedByApp } = resume(run, post);
-  if (begun) return finishRemoval(run, post, mode, removedByApp);
+  const removedByApp = resume(run, post);
+  // Before the stop check, as in `src:`: a kill can lose the id of a public comment that says "removed".
+  if (await findLostComment(run, post)) return finishRemoval(run, post, mode, removedByApp);
   const reason = stopReason('new', { cfg, mode, post: skipInput(post), appUserId, removedByApp: false, factsOnly: false });
   if (reason === 'mode-off') {
     // "Off: the app does nothing" (TERMS): no data about the post or its author, no audit entry, no log line, no wait for its images, and no repost
@@ -153,8 +153,8 @@ async function moderateNew(run: Run): Promise<Outcome> {
 
   const history = cfg.rateLimit && post.authorId ? await rateCandidates(post, cfg.rateLimit.hours) : [];
   const failures = evaluateQuick(cfg, { id: post.id, createdAt: rec.createdAt, title: post.title, flair: post.flair?.text, images }, history);
-  // A post that passed waits for the source check at its deadline (a deadline in the past is due at once).
-  if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, rec.createdAt + cfg.sourceComment.hours * HOUR);
+  // A post that passed waits for the source check at its deadline. A deadline in the past is due now: an earlier time would look like a stalled queue.
+  if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, Math.max(Date.now(), rec.createdAt + cfg.sourceComment.hours * HOUR));
   await decide(run, post, mode, failures);
   rec.status = 'done';
   if (state.action !== 'remove') await queueRepost(cfg, post); // a post that the app removed is not alive, so it is not stored (D12)
@@ -164,17 +164,19 @@ async function moderateNew(run: Run): Promise<Outcome> {
 /** The `src:` flow at the deadline of the source rule (plan 5.4). It decides once. */
 async function moderateSrc(run: Run): Promise<Outcome> {
   const { item, cfg, appUserId, rec, state } = run;
-  if (state.action !== undefined) return {}; // a second run (the release of the first failed) adds no second decision
+  // A second run (the release of the first failed) adds no second decision, and a flair change during the last attempt does not start a check that was given up.
+  if (state.action !== undefined || state.error !== undefined) return {};
   const mode = effectiveMode(cfg, rec.firstMode);
   const post = await getPost(item.postId);
   if (!post) {
     await record(run, { evt: 'skip', reason: 'deleted' });
     return {};
   }
-  const { removedByApp } = resume(run, post);
+  const removedByApp = resume(run, post);
   // Before the stop check: a kill can lose the id of a public comment. A removal that began is finished, whatever the mode and the settings are now.
   const began = await findLostComment(run, post);
   const reason = stopReason('src', { cfg, mode, post: skipInput(post), appUserId, removedByApp, factsOnly: began });
+  state.flairSkipped = reason === 'flair-skip';
   if (reason) {
     await record(run, { evt: 'skip', reason });
     return {};

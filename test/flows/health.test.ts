@@ -84,6 +84,18 @@ test('queue-stalled: an old post that the sweep has just queued is not late', as
   expect(sim.modmail()).toEqual([]);
 });
 
+test('queue-stalled: the source checks of old posts that the sweep found are not late', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'dry-run', sourceComment: true, sourceHours: 1 });
+  for (let i = 0; i < 3; i++) await sim.submit({ delivery: 'drop' });
+  await sim.advance('3h', { only: ['tick'] });
+  await sim.runJob('sweep');
+  await sim.runJob('tick'); // 5 items: the three posts and two of their source checks
+  expect(await redis.zCard('due')).toBe(1);
+  await sim.runJob('health');
+  expect(sim.modmail()).toEqual([]);
+});
+
 // ---- audit-mismatch
 
 /** A removal by the app that its audit does not know: the mod log has the removal, the audit has no entry. */

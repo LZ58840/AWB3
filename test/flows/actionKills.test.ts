@@ -1,5 +1,6 @@
 // A kill at each step of an action (src/server/actions.ts), and the last try before an item is given up: no step is lost, none is done twice,
 // and a post that must stay is not removed.
+import { reddit } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import type { Sim } from '../sim/sim';
 import type { Post } from '../sim/world';
@@ -91,6 +92,56 @@ test('the comment of a report is not taken for the comment of a source removal: 
   await sim.advance('62m');
   expect(types(sim, post)).toEqual(STEPS.report);
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'src', evt: 'decision', action: 'none' }));
+});
+
+/** A post that was reported as a repost, at its source deadline without a source: the comment call of the source removal fails, and `change` comes before the retry. */
+async function failedSourceComment(fx: Fx, change: (sim: Sim, post: Post, inst: ReturnType<typeof repostSim>['inst']) => unknown) {
+  const { sim, inst } = repostSim(fx, { sourceComment: true, sourceHours: 1 });
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  const post = await sim.submit({ images: [VALLEY_AGAIN] });
+  await sim.advance('59m');
+  expect(types(sim, post)).toEqual(STEPS.report);
+  const comment = vi.spyOn(reddit, 'submitComment').mockImplementation(async () => Promise.reject(new Error('HTTP 500')));
+  await sim.advance('1m');
+  expect(comment).toHaveBeenCalled();
+  comment.mockRestore();
+  await change(sim, post, inst);
+  await sim.advance('20m');
+  return types(sim, post);
+}
+
+test('a source removal whose comment call failed, then the mode goes off: the comment of the earlier report does not count as its comment, and the post stays', async (fx) => {
+  expect(await failedSourceComment(fx, (_sim, _post, inst) => inst.set({ mode: 'off' }))).toEqual(STEPS.report);
+});
+
+test('a source removal whose comment call failed, then the author adds the source: the post stays', async (fx) => {
+  expect(await failedSourceComment(fx, (sim, post) => sim.comment(post.id, post.author, 'Source: https://example.com'))).toEqual(STEPS.report);
+});
+
+test('a source removal whose comment call failed, and nothing changes: the retry writes its own comment and removes the post', async (fx) => {
+  expect(await failedSourceComment(fx, () => undefined)).toEqual([...STEPS.report, ...STEPS.remove]);
+});
+
+test('a report that failed between its comment and the removal of it, then a source removal whose comment call failed: the post stays when the author adds the source', async (fx) => {
+  const { sim } = repostSim(fx, { sourceComment: true, sourceHours: 0.5 });
+  const first = await sim.submit({ images: [VALLEY] });
+  await sim.comment(first.id, first.author, 'Source: https://example.com');
+  await sim.advance('2m');
+  const post = await sim.submit({ images: [VALLEY_AGAIN], delivery: 'drop' }); // the sweep finds it at its source deadline: both checks run in one outage
+  await sim.advance('30m', { only: ['tick'] });
+  await sim.runJob('sweep');
+  const outage = replace(fx, 'removeComment', async () => Promise.reject(new Error('HTTP 500')));
+  const send = reddit.submitComment.bind(reddit);
+  const comment = vi.spyOn(reddit, 'submitComment').mockImplementationOnce(send).mockRejectedValueOnce(new Error('HTTP 500'));
+  await sim.runJob('tick');
+  expect(comment).toHaveBeenCalledTimes(2);
+  expect(types(sim, post)).toEqual(['comment', 'distinguish']);
+  await sim.comment(post.id, post.author, 'Source: https://example.com');
+  await sim.advance('1m', { only: ['tick'] }); // the retry of the report fails too, so its comment is still there at the retry of the source check
+  outage();
+  await sim.advance('20m', { only: ['tick'] });
+  expect(types(sim, post)).toEqual(STEPS.report);
 });
 
 test('a repost removal that is done, a kill before its audit entry, then a mod approves the post: the audit says remove', async (fx) => {

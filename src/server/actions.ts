@@ -10,22 +10,25 @@ import { getPost } from './reddit';
 import { logLine, modeOf, record, type Run } from './run';
 
 /**
- * What an earlier attempt left, from the saved record: no call to Reddit. `begun`: the id of its comment is known. `removedByApp`: the removal is
- * the app's own, also when a kill came after Reddit removed the post and before the app wrote that down (it notes that in the record, and does not save).
+ * True when the removal on the post is the app's own, also when a kill came after Reddit removed the post and before the app wrote that down (it notes
+ * that in the record, and does not save). From the saved record: no call to Reddit.
  */
-export function resume({ state }: Run, post: Post): { begun: boolean; removedByApp: boolean } {
+export function resume({ state }: Run, post: Post): boolean {
   if (state.removing && isRemoved(post)) state.removed = true;
-  return { begun: state.commentId !== undefined, removedByApp: !!state.removed };
+  return !!state.removed;
 }
 
 /**
  * An attempt that was killed in the comment call may have left a comment on the post: take it as the comment of the item. Asks Reddit only after
- * such a kill. True when the item has a comment on the post, found now or known before.
+ * such a kill. A comment of another item is not taken: a report leaves one, and a source removal must not begin because of it.
+ * Nor is a comment that a mod removed: it tells nobody that the post is removed.
+ * True when the item has a comment on the post, found now or known before.
+ * shortcut: a comment of another item that also lost its id is still taken; compare the texts if that is ever seen.
  */
-export async function findLostComment({ state, appUserId, save }: Run, post: Post): Promise<boolean> {
+export async function findLostComment({ rec, state, appUserId, save }: Run, post: Post): Promise<boolean> {
   if (state.replyingAt !== undefined && state.commentId === undefined) {
     const comments = await reddit.getComments({ postId: post.id, depth: 1, sort: 'new', limit: 100 }).all();
-    const found = comments.find((c) => c.authorId === appUserId);
+    const found = comments.find((c) => c.authorId === appUserId && !c.removed && !c.spam && !Object.values(rec.items).some(({ commentId }) => commentId === c.id));
     if (found) {
       state.commentId = found.id;
       await save();
