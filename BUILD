@@ -78,7 +78,7 @@ FLOWS_REPOST_PARTS = [t for t in TESTS if t.startswith("test/flows/repost") and 
 FLOWS_REST = [t for t in TESTS if t.startswith("test/flows/") and not t.startswith("test/flows/repost")]
 CORE_AND_IMAGE = [t for t in TESTS if t.startswith(("test/core/", "test/image/")) and t not in CASCADE]
 REPLAY = [t for t in TESTS if t.startswith("test/replay/")]
-PROPS = {"sequences": (20261207, 200), "repost": (20261122, 100)}  # name: (first seed, runs in total)
+PROPS = {"sequences": (20261207, 200), "repost": (20261122, 200)}  # name: (first seed, runs in total)
 TOOLS = ["calibrate", "organize-pairs", "legacy-settings"]
 RED_FIRST = ["test/tools/red-first.test.ts"]
 
