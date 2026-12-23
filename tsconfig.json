@@ -19,7 +19,6 @@
     "src",
     "test",
     "tools",
-    "vitest.config.ts",
-    "spikes"
+    "vitest.config.ts"
   ]
 }
