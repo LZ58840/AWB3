@@ -1,6 +1,6 @@
 // Plan 7.4 "Properties" (the 3.1 subset): random sequences of events with the repost flows (`rp:` and `del:`) keep the invariants. The seed rules are
-// those of sequences.test.ts: a fixed seed here (heph caches a passing run), AWB_PROPS_SEED in CI, AWB_PROPS_RUNS for more runs (the default and the
-// CI minimum is 100: the checks that the property is not empty need that many). A failure prints the seed, the path and the shrunk sequence.
+// those of sequences.test.ts: a fixed seed here, AWB_PROPS_SEED for another one, AWB_PROPS_RUNS for more or fewer runs. heph runs the 100 runs in 4
+// parts with 4 fixed seeds (BUILD). A failure prints the seed, the path and the shrunk sequence.
 import { reddit } from '@devvit/web/server';
 import fc from 'fast-check';
 import { expect, vi } from 'vitest';

@@ -9,6 +9,10 @@ __pycache__/
 *.pyc
 
 # BEGIN heph-generated (managed by `heph tool codegen gitignore` — do not edit)
+# //:build
+/dist/server/index.cjs
+# //:build
+/dist/server/index.cjs.map
 # END heph-generated
 .vitest/
 spike-logs*.jsonl*

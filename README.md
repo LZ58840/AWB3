@@ -179,14 +179,14 @@ Requirements: Node.js 22 or later. Run `npm ci` first.
 - `npm run typecheck` - run `tsc --noEmit`.
 - `npm run lint` - run oxlint and the rule "no module state" (`test/lint`). For the Python files, run `tools/.venv/bin/ruff check`.
 - `npm run build` - bundle `src/server/index.ts` to `dist/server/index.cjs`.
-- `heph run ci //...` - typecheck and all tests, with a cache. For the Python tests in `tools/`, it also needs the venv: `python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt`.
-- `npx devvit playtest <test-subreddit>` - run the app on a test subreddit. It needs a login (`npx devvit login`). The test subreddit must have fewer than 200 members.
+- `heph run ci //...` - all checks (tests with coverage, typecheck, lint, build, Python), with a cache. A check runs again only when a file that it reads changed. The Python checks need the venv: `python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt`. `BUILD` lists all targets.
+- `heph run //:playtest -- <test-subreddit>` - typecheck and build, then run the app on a test subreddit with `devvit playtest`. After an edit, run `heph run //:build` in a second terminal. It needs a login (`npx devvit login`). The test subreddit must have fewer than 200 members.
 
 `src/core` has the pure TypeScript for the rules, the settings, and the comment text. It has no Devvit imports. `src/server` has the Devvit parts: triggers, jobs, menus, alerts, and Redis.
 
 ## Testing
 The tests run against a simulated Reddit in `test/sim`. It simulates posts, comments, the mod log, mod mail, Redis, and the clock. The default tests call no real Reddit API. No test has a manual step.
-- A pull request must add a test that fails without the change (CI check `red-first`). The label `no-behavior` skips this check.
+- A pull request must add a test that fails without the change (CI check `red-first`). To run it before a push: `heph run //:red_first -- --base origin/main`. The label `no-behavior` skips this check.
 - CI (`.github/workflows/app.yml`) runs lint, typecheck, and the tests on Node.js 22 and 24. It requires 90% coverage of `src/core`.
 
 ## Contact

@@ -2,8 +2,9 @@
 # Red before green (plan 7.5): each test that this checkout adds to test/ must fail on the base ref.
 #   bash tools/red-first.sh --base origin/main        npm run test:red-first -- --base origin/main
 # RED_FIRST_SKIP=1 skips the check (the workflow sets it for the label no-behavior).
-# Steps: list the tests of the head (this working tree) and of the base, copy the head's test/ onto a worktree of the base and run it
-# there, then red-first.mjs decides which tests are new and whether each one failed for the right reason. Exit: 0 ok, 1 not red, 2 error.
+# Steps: list the tests of the head (this working tree) and of the base, copy the head's test/ onto a worktree of the base and run the
+# files with new tests there. red-first.mjs decides which tests are new and whether each one failed for the right reason. The check ends
+# early when nothing that it reads differs from the base. Exit: 0 ok, 1 not red, 2 error.
 set -euo pipefail
 
 if [ "${RED_FIRST_SKIP:-}" = 1 ]; then echo 'red-first: skipped (RED_FIRST_SKIP=1, label no-behavior)'; exit 0; fi
@@ -12,6 +13,15 @@ base=$2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 head=$(git rev-parse --show-toplevel)
 git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "red-first: unknown ref '$base' (git fetch it first)" >&2; exit 2; }
+
+# Everything that decides which tests exist. An ignored file is no part of a pull request, but vitest would still run an ignored test.
+inputs=(src test tools devvit.json package.json package-lock.json tsconfig.json vitest.config.ts)
+untracked=$(git -C "$head" ls-files --others --exclude-standard -- "${inputs[@]}")
+tests=$(git -C "$head" ls-files --others -- ':(glob)test/**/*.test.ts')
+if [ -z "$untracked$tests" ] && git -C "$head" diff --quiet --no-ext-diff --no-textconv "$base" -- "${inputs[@]}"; then
+  echo "red-first: nothing that it reads differs from $base, so there are no new tests"; exit 0
+fi
+
 vitest=$head/node_modules/.bin/vitest
 [ -x "$vitest" ] || { echo 'red-first: run npm ci first, node_modules/.bin/vitest is missing' >&2; exit 2; }
 
@@ -38,8 +48,10 @@ report() {
 # -t '(?!)' matches no test name: the files load and the tests are listed, but no test runs.
 report "$head" "$tmp/head.json" -t '(?!)'
 report "$work" "$tmp/base.json" -t '(?!)'
-# shortcut: the cross run takes every test file of the head, not only the files with new tests. Pass those files to vitest if it gets slow.
+node "$here/red-first.mjs" "$head" "$work" "$tmp/head.json" "$tmp/base.json" "$base" >"$tmp/files"
+mapfile -t files <"$tmp/files"
+if [ ${#files[@]} -eq 0 ]; then exit 0; fi
 rm -rf "$work/test"
 cp -a "$head/test" "$work/test"
-report "$work" "$tmp/cross.json"
-node "$here/red-first.mjs" "$head" "$work" "$tmp/head.json" "$tmp/base.json" "$tmp/cross.json" "$base"
+report "$work" "$tmp/cross.json" "${files[@]}"
+node "$here/red-first.mjs" "$head" "$work" "$tmp/head.json" "$tmp/base.json" "$base" "$tmp/cross.json"

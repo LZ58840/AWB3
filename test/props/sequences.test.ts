@@ -1,7 +1,7 @@
 // Plan 7.4 "Properties" (the 3.0 subset) and AC20: random sequences of events in both installations keep the invariants.
-// The seed is fixed here because heph caches a passing run (a new seed at each run would make the cache lie). CI (app.yml) sets
-// AWB_PROPS_SEED to the number of the run, so each CI build tries other sequences. Another seed by hand:
-//   AWB_PROPS_SEED=123 npx vitest run test/props       More runs: AWB_PROPS_RUNS=2000 (the default and the CI minimum is 200).
+// The seed is fixed here because heph caches a passing run (a new seed at each run would make the cache lie). heph runs the 200 runs in 4
+// parts with 4 fixed seeds (BUILD). Another seed by hand:
+//   AWB_PROPS_SEED=123 npx vitest run test/props       More runs: AWB_PROPS_RUNS=2000 (the default is 200).
 // A failure prints the seed, the path and the shrunk sequence of commands; the same seed repeats it.
 import { reddit } from '@devvit/web/server';
 import fc from 'fast-check';
