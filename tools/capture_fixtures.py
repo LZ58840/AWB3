@@ -63,7 +63,7 @@ USER_AGENT = "script:awb3-capture-fixtures:v1 (by u/AnimewallpaperBot)"
 FINAL_HOURS = 48  # the legacy bot checks a post again for 48 h (legacy inventory 3.6); older posts are final
 TAG = re.compile(r"[(\[]\s?[0-9]{3,}\s?[Xx×]\s?[0-9]{3,}\s?[)\]]")  # legacy rules.py:41-68, without the groups
 POST_LINK = re.compile(r"\[([0-9a-z]+)\]\(https://redd\.it/\1\)")  # how the legacy comment templates write a post
-IMAGE_URL = re.compile(r"https?://[^\s)\]]*\.(?:png|jpg|jpeg)", re.I)
+IMAGE_URL = re.compile(r"https?://[^\s)\]]*\.(?:png|jpg|jpeg)", re.IGNORECASE)
 WAIT_UNTIL = re.compile(r"\*\*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC\*\*")  # RateLimitAny: "Please wait until **<time> UTC**"
 # rules.py:360-362: [Image #n](url) matched submission [id](https://redd.it/id) (age, [pct% certainty](matched url))
 MATCH = re.compile(r"\[Image #(\d+)\]\((\S+?)\) matched submission \[([0-9a-z]+)\]\(https://redd\.it/\3\) \(([^,]+), \[([0-9.]+)% certainty\]\((\S+?)\)\)")
@@ -231,7 +231,7 @@ def capture(sub, db, fetch, anon, bot, posts, until, sleep=time.sleep):
                     if fetched[post_id] is None:
                         print(f"skipped {post_id}: Reddit has no such post", file=sys.stderr)
                     break
-                except Exception as error:  # not KeyboardInterrupt: Ctrl+C still stops the run
+                except Exception as error:  # noqa: BLE001 - not KeyboardInterrupt: Ctrl+C still stops the run
                     if wait is None:
                         fetched[post_id] = None
                         print(f"skipped {post_id}: {type(error).__name__}: {error}", file=sys.stderr)
@@ -356,7 +356,7 @@ def git_ignores(path):
     path = Path(path).resolve()
     here = next(folder for folder in path.parents if folder.exists())  # the folder of the path may not be there yet
     try:
-        return subprocess.run(["git", "check-ignore", "-q", "--", str(path)], cwd=here, capture_output=True).returncode == 0
+        return subprocess.run(["git", "check-ignore", "-q", "--", str(path)], cwd=here, capture_output=True, check=False).returncode == 0
     except FileNotFoundError:  # no git
         return False
 

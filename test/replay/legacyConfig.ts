@@ -115,7 +115,7 @@ export function legacySettings(page: unknown): Settings {
   }
   const settings: Settings = { mode: top.enabled === true ? 'enforce' : 'off' };
   const flairs = Object.entries(map(top.flairs ?? {}, 'flairs'));
-  if (flairs.length > 0) settings.flairRules = flairs.map(([flair, rule]) => `${flair}: ${rule}`).join('\n');
+  if (flairs.length > 0) settings.flairRules = flairs.map(([flair, rule]) => `${flair}: ${String(rule)}`).join('\n');
   const except = top.except_authors ?? [];
   if (!Array.isArray(except)) throw new Error('legacy config: "except_authors" must be a list');
   if (except.length > 0) settings.exceptAuthors = except.join(', ');

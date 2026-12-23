@@ -18,6 +18,7 @@ const [headArg, baseArg, headReport, baseReport, crossReport, baseRef] = process
 const headDir = realpathSync(headArg);
 const baseDir = realpathSync(baseArg);
 
+// oxlint-disable-next-line no-control-regex -- ESC starts each color code
 const plain = (text) => text.replace(/\x1b\[[0-9;]*m/g, ''); // the transform errors of vite carry colors
 const brief = (text) => {
   const lines = plain(text).split('\n').map((line) => line.trim()).filter(Boolean);

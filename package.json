@@ -14,7 +14,7 @@
     "test:red-first": "bash tools/red-first.sh",
     "test:calibration": "vitest run --config test/calibration/vitest.config.ts",
     "test:release": "vitest run --config test/replay/vitest.release.config.ts",
-    "lint": "vitest run test/lint"
+    "lint": "oxlint && vitest run test/lint"
   },
   "devDependencies": {
     "@devvit/protos": "0.15.8",
@@ -29,6 +29,8 @@
     "fast-check": "4.11.0",
     "ioredis-mock": "8.13.1",
     "js-yaml": "3.15.3",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "tsx": "4.23.16",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

@@ -346,7 +346,7 @@ describe('parseConfig: switches', () => {
     expect(config.sourceComment).toEqual({ hours: 1 });
     expect(config.resolutionBad).toBeUndefined();
     expect(config.rateLimit).toBeUndefined();
-    expect(problems.map((p) => p.split(':')[0]).sort()).toEqual(['rateLimit', 'resolutionBad']);
+    expect(problems.map((p) => p.split(':')[0]!).sort()).toEqual(['rateLimit', 'resolutionBad']);
   });
 });
 

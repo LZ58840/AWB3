@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Reference values for the image core tests (test/image/), computed with Python imagehash and Pillow.
 
 Run from the repo root (imagehash 4.3.2, Pillow, numpy and scipy must be installed), after
@@ -105,7 +104,7 @@ def decoder_fixtures():
             assert 'transparency' in loaded.info and (g == np.asarray(loaded.convert('RGB').convert('L'))).all()
         expected[name] = {'width': g.shape[1], 'height': g.shape[0], 'gray': g.flatten().tolist()}
     with (DECODER / 'expected.json').open('w') as f:
-        f.write('{\n' + ',\n'.join('"%s":%s' % (k, json.dumps(v, separators=(',', ':'))) for k, v in expected.items()) + '\n}\n')
+        f.write('{\n' + ',\n'.join(f'"{k}":{json.dumps(v, separators=(",", ":"))}' for k, v in expected.items()) + '\n}\n')
     print(f'wrote {len(files) + 2} decoder fixtures in {DECODER.relative_to(ROOT)}')
 
 
@@ -154,8 +153,8 @@ def main():
             continue
         vectors.append({'name': name, 'matrix': m.flatten().tolist(), 'hash': h, 'variants': variants})
     with OUT.open('w') as f:
-        f.write('{"generator":"imagehash %s, Pillow %s, numpy %s, scipy %s",\n"vectors":[\n' % (
-            imagehash.__version__, Image.__version__, np.__version__, scipy.__version__))
+        f.write(f'{{"generator":"imagehash {imagehash.__version__}, Pillow {Image.__version__}, numpy {np.__version__}, '
+                f'scipy {scipy.__version__}",\n"vectors":[\n')
         f.write(',\n'.join(json.dumps(v, separators=(',', ':')) for v in vectors))
         f.write('\n],\n"images":[\n')
         f.write(',\n'.join(json.dumps(i, separators=(',', ':')) for i in image_hashes()))

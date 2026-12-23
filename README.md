@@ -177,7 +177,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 Requirements: Node.js 22 or later. Run `npm ci` first.
 - `npm test` - run all tests (vitest).
 - `npm run typecheck` - run `tsc --noEmit`.
-- `npm run lint` - run the rule "no module state" (`test/lint`).
+- `npm run lint` - run oxlint and the rule "no module state" (`test/lint`). For the Python files, run `tools/.venv/bin/ruff check`.
 - `npm run build` - bundle `src/server/index.ts` to `dist/server/index.cjs`.
 - `heph run ci //...` - typecheck and all tests, with a cache. For the Python tests in `tools/`, it also needs the venv: `python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt`.
 - `npx devvit playtest <test-subreddit>` - run the app on a test subreddit. It needs a login (`npx devvit login`). The test subreddit must have fewer than 200 members.

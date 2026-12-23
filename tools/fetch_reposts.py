@@ -45,7 +45,7 @@ import fetch_pairs
 from capture_fixtures import BOT, RULES, git_ignores, repost_labels, sub_name
 
 HOSTS = {"i.redd.it", "preview.redd.it", "i.imgur.com", "imgur.com", "i.ibb.co", "ibb.co"}  # the URLs come from users
-REPOST = re.compile(r"\bre-?post", re.I)
+REPOST = re.compile(r"\bre-?post", re.IGNORECASE)
 URL = re.compile(r"https?://[^\s)\]>]+")
 GONE = re.compile(r"HTTP (404|410)\b|removed from its host|the post has no image")  # S9, 2026-11-14: i.redd.it gives 404 for a lost image
 FAILED = "FAILED (see the lines above; run again)"
@@ -157,7 +157,7 @@ def harvest(io, ids, out, subs):
             post = read(pid)
             found = [] if post is None else matches(pid, post)
             results["(posts with a removal reason or a mod note)"] += bool(post and (post["reason"] or post["note"]))  # 0: this account does not see them
-        except Exception as error:  # one bad post must not stop a long run; the next run tries it again
+        except Exception as error:  # noqa: BLE001 - one bad post must not stop a long run; the next run tries it again
             results[FAILED] += 1
             print(f"{pid}: {type(error).__name__}: {error}", file=sys.stderr)
             continue
@@ -174,7 +174,7 @@ def harvest(io, ids, out, subs):
                 except OtherHost as error:
                     results["image on another host"] += 1
                     print(f"{pid} image {match['imageIndex']}: not read, another host: {error}", file=sys.stderr)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - as above, for one image
                     results[FAILED] += 1
                     print(f"{pid} image {match['imageIndex']}: {type(error).__name__}: {error}", file=sys.stderr)
     return results
