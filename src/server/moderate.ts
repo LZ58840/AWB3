@@ -1,91 +1,22 @@
 // The flows of plan 5.4: what the app does with one post.
 import { context, reddit } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
-import type { T1, T3 } from '@devvit/web/shared';
+import type { T1 } from '@devvit/web/shared';
 import { NUMBER_SETTINGS } from '../core/config';
-import { evaluateQuick, stopReason, type SkipInput } from '../core/evaluate';
+import { evaluateQuick, stopReason } from '../core/evaluate';
 import { renderComment } from '../core/messages';
-import { effectiveMode, effectiveRepostMode, IMAGE_POST_URL, isAlive, isRemoved, postImages, singleImageUrl, type ImageSource } from '../core/post';
+import { effectiveMode, IMAGE_POST_URL, isAlive, isRemoved, postImages, singleImageUrl, type ImageSource } from '../core/post';
 import { checkSource } from '../core/rules/sourceComment';
 import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
 import { alert, reasonOf } from './alert';
 import { fetchReason, fetchSize } from './fetch';
-import { audit, enqueue, rateHistory, recordRate, type AuditEntry, type Item, type ItemState, type Kind, type PostRecord } from './store';
+import { getPost, inBatches, loadSource, skipInput } from './reddit';
+import { logLine, MEDIA_WAITS, modeOf, record, type Outcome, type Run } from './run';
+import { enqueue, rateHistory, recordRate } from './store';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
-export const MEDIA_WAITS = 5;
 const MEDIA_EXTRA_MS = 10 * MINUTE; // one more chance for a slow gallery, after its 5 waits
-const READS = 10; // Reddit reads at one time
-
-/** What the items of one tick request have done so far: the tick keeps to its budget with it (plan 5.3) and keeps an error that an item counted. */
-export interface Tick {
-  /** An image was decoded: the tick starts no other `rp:` item. */
-  decoded: boolean;
-  /** An item counted an error that its end must not erase (the fetch cap of an `rp:` item). */
-  failed: boolean;
-}
-
-/** One attempt at an item. The flow changes `rec` and `state` and calls `save` after each step that must not be done twice. */
-export interface Run {
-  item: Item;
-  cfg: Config;
-  appUserId: string;
-  /** When the tick took the item (ms): the `ms` of the log line. */
-  startedAt: number;
-  rec: PostRecord;
-  state: ItemState;
-  save: () => Promise<unknown>;
-  tick: Tick;
-}
-
-/** The mode that governs an item: for `rp:` the repost mode, else the mode of the quick rules (plan 5.2). */
-export const modeOf = (cfg: Config, rec: PostRecord, kind: Kind): Mode =>
-  kind === 'rp' ? effectiveRepostMode(cfg, rec.firstRepostMode ?? 'enforce') : effectiveMode(cfg, rec.firstMode);
-
-interface LogFields {
-  evt: string;
-  postId: string;
-  kind: Kind;
-  mode: Mode;
-  rules?: string[];
-  action?: string;
-  similarity?: number;
-  reason?: string;
-  error?: string;
-  stack?: string;
-}
-
-/** One JSON line in the app log (plan 9). It has no title and no URL. */
-export function logLine(startedAt: number, { evt, postId, kind, mode, rules = [], action = 'none', ...more }: LogFields): void {
-  const line = JSON.stringify({ evt, sub: context.subredditName, postId, kind, mode, rules, action, ms: Date.now() - startedAt, ...more });
-  if (evt === 'error') console.error(line);
-  else console.log(line);
-}
-
-/** What a flow gives back to the tick: nothing, or the time to try the item again. */
-export interface Outcome {
-  retryAt?: number;
-}
-
-// A post that Reddit does not know any more: the client throws Error("no post <id>") (Post.getById in @devvit/reddit). Any other error is a
-// failure of Reddit or of the network, and the item tries again.
-const GONE = /^Error: no post /;
-export async function getPost(id: string): Promise<Post | undefined> {
-  try {
-    return await reddit.getPostById(id as T3);
-  } catch (error) {
-    if (GONE.test(String(error))) return undefined;
-    throw error;
-  }
-}
-
-/** `work` for each item, `READS` at one time: an author with many posts, or a long list of posts, does not start many reads at once. */
-export async function inBatches<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = [];
-  for (let i = 0; i < items.length; i += READS) results.push(...(await Promise.all(items.slice(i, i + READS).map(work))));
-  return results;
-}
 
 // The other posts of the author in the rate window, each with its state now (plan 5.4 step 4). A post that is gone counts as deleted.
 // The message of the rule lists every counted post, and the oldest gives the time to wait: all of them are read.
@@ -110,18 +41,6 @@ function hasPendingImages(post: Post, parent: Post | undefined, images: PostImag
   const asValid = (p: Post): ImageSource => ({ url: p.url, crosspostParentId: p.crosspostParentId, gallery: p.gallery.map((g) => ({ ...g, status: 1 })) });
   return postImages(asValid(post), parent && asValid(parent)).length > images.length;
 }
-
-export const skipInput = (post: Post): SkipInput => ({
-  removed: post.removed,
-  spam: post.spam,
-  approved: post.approved,
-  removedBy: post.removedBy,
-  removedByCategory: post.removedByCategory,
-  authorId: post.authorId,
-  authorName: post.authorName,
-  title: post.title,
-  flair: post.flair?.text,
-});
 
 // The comment of an earlier attempt that was killed before it could write down the comment id.
 async function ownComment(post: Post, appUserId: string): Promise<Comment | undefined> {
@@ -173,13 +92,6 @@ export async function remove(run: Run, post: Post, failures: Failure[]): Promise
     state.removed = true;
     await save();
   }
-}
-
-/** Writes an audit entry and a log line for it, in the effective mode of the post (for `rp:` the repost mode; `more` can name another). */
-export async function record({ item, cfg, rec, startedAt }: Pick<Run, 'item' | 'cfg' | 'rec' | 'startedAt'>, more: Pick<AuditEntry, 'evt'> & Partial<AuditEntry>): Promise<void> {
-  const entry: AuditEntry = { at: Date.now(), postId: item.postId, kind: item.kind, mode: modeOf(cfg, rec, item.kind), ...more };
-  await audit(entry);
-  logLine(startedAt, { evt: entry.evt, postId: entry.postId, kind: entry.kind, mode: entry.mode, rules: entry.rules, action: entry.action, similarity: entry.similarity, reason: entry.reason });
 }
 
 /** The app removed the post, and a kill came before it wrote that down: the post is removed, and the removal is the app's. */
@@ -282,10 +194,9 @@ async function moderateNew(run: Run): Promise<Outcome> {
   // Legacy counted all the posts of an author, also when the rule was off; the rule can be switched on later. Before the image wait, so that a later post counts this one.
   // The trigger writes it too; this write is for a post that only the sweep finds.
   if (post.authorId) await recordRate(post.authorId, post.id, rec.createdAt, (cfg.rateLimit?.hours ?? NUMBER_SETTINGS.rateLimitHours.def) * HOUR);
-  const parent = post.crosspostParentId ? await getPost(post.crosspostParentId) : undefined;
-  const source = post.crosspostParentId ? parent : post;
-  let images = postImages(post, parent);
-  let pending = hasPendingImages(post, parent, images);
+  const source = await loadSource(post);
+  let images = postImages(post, source);
+  let pending = hasPendingImages(post, source, images);
   // For a single NSFW image, Reddit gave no size, also days later (status FAILED, 0x0; seen 2026-12-08): the file has it.
   const file = source && !reason && (pending || images.length === 0) ? singleImageUrl(source.url) : undefined;
   if (file) {

@@ -14,7 +14,9 @@ import { repostAction } from '../core/rules/repost';
 import type { Failure, Mode, PostImage, RepostMatch } from '../core/types';
 import { reasonOf } from './alert';
 import { fetchReason, openImage } from './fetch';
-import { getPost, inBatches, logLine, MEDIA_WAITS, modeOf, record, recoverComment, remove, removedBefore, skipInput, stickyComment, type Outcome, type Run } from './moderate';
+import { recoverComment, remove, removedBefore, stickyComment } from './moderate';
+import { getPost, inBatches, loadSource, skipInput } from './reddit';
+import { logLine, MEDIA_WAITS, modeOf, record, type Outcome, type Run } from './run';
 import { repostMonths } from './settings';
 import {
   countError, dropSignatures, enqueue, findSignatures, goneKind, markGone, putSignature, readThumbnails, writeLastError, type RepostMatchRecord, type RepostRecord,
@@ -82,9 +84,6 @@ function checkShape(bytes: Uint8Array, image: PostImage): Uint8Array {
   }
   return bytes;
 }
-
-/** The post that has the images: a crosspost has those of its parent. */
-const sourceOf = async (post: Post): Promise<Post | undefined> => (post.crosspostParentId ? getPost(post.crosspostParentId) : post);
 
 /** The images of a post. A single NSFW image has no size in the data of Reddit (seen 2026-12-08): it is here with the size 0x0. */
 function imagesOf(post: Post, source: Post | undefined): PostImage[] {
@@ -208,7 +207,7 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, s
       n: m.n,
       url: images.find(({ n }) => n === m.n)!.url,
       matchPostId: m.matchPostId,
-      matchUrl: imagesOf(old, await sourceOf(old)).find(({ n }) => n === m.matchN)?.url ?? old.url,
+      matchUrl: imagesOf(old, await loadSource(old)).find(({ n }) => n === m.matchN)?.url ?? old.url,
       matchCreatedAt: m.matchCreatedAt,
       similarity: m.similarity,
     };
@@ -262,7 +261,7 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   const reason = stopReason('rp', { ...asked, factsOnly: false });
   if (reason) return stop(`skipped:${reason}`);
 
-  const source = await sourceOf(post);
+  const source = await loadSource(post);
   const images = imagesOf(post, source);
   const searched = eligible && !post.approved;
   const image = images[progress.next];

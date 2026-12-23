@@ -4,8 +4,9 @@ import { effectiveRepostMode } from '../core/post';
 import type { Config } from '../core/types';
 import { alert, reasonOf } from './alert';
 import { plural, span } from './menu';
-import { completeRemoval, logLine, moderate, modeOf, type Tick } from './moderate';
+import { completeRemoval, moderate } from './moderate';
 import { forgetPost, moderateRepost } from './repost';
+import { logLine, modeOf, type Tick } from './run';
 import { readConfig } from './settings';
 import { buildReport, SHADOW_DAYS } from './shadow';
 import {
