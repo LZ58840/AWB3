@@ -135,7 +135,7 @@ If the same alert repeats, contact the author. See [Contact](#contact).
 - Permissions: Reddit API (moderator scope), Redis, and HTTP for one domain (see [Fetch Domains](#fetch-domains)). The app account does all actions. No action runs as a user.
 - Reddit API: AWB3 reads posts, comments, the list of new posts, the mod queue, and the mod log. It writes comments, pins, locks, removals, and mod notifications.
 - `onPostSubmit` - adds the new post to the queue in Redis and writes the rate-limit record of the author, unless the mode is Off.
-- `onPostFlairUpdate` - adds a skipped post that is less than 48 hours old.
+- `onPostFlairUpdate` - adds a post that is less than 48 hours old and was skipped, or whose later check stopped because of a `skip` flair.
 - `tick` - runs every minute. Checks the posts in the queue, at most 5 in one run.
 - `sweep` - runs every 5 minutes. Reads the 100 newest posts and the mod queue. Adds the posts that are less than 48 hours old and that AWB3 did not see.
 - `health` - runs every 15 minutes. Sends alerts. Writes one summary of the shadow report each day, when the mode is not Off.
