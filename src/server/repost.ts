@@ -1,20 +1,17 @@
 // The `rp:` flow (plan 5.4, 3.1): one image of a post at a time, fetched from Reddit's image host, hashed, searched in the index of earlier posts,
 // stored, and, after the last image, acted on. The `del:` flow: the data of a post that its author deleted goes (D10: a removal leaves it).
-import { reddit } from '@devvit/web/server';
 import type { Post } from '@devvit/web/server';
-import type { T1 } from '@devvit/web/shared';
 import { stopReason } from '../core/evaluate';
 import { decodeGray, ImageRejected, MAX_BYTES, readHeader } from '../core/image/decode';
 import { type Gray, prepare, type QueryVariant, rendition, thumbnail, variants } from '../core/image/features';
 import { compare, gate } from '../core/image/match';
-import { REPORT_REASON } from '../core/messages';
 import { isAlive, isDeleted, postImages, singleImageUrl } from '../core/post';
 import { addMonths } from '../core/retention';
 import { repostAction } from '../core/rules/repost';
 import type { Failure, Mode, PostImage, RepostMatch } from '../core/types';
+import { act, findLostComment, resume } from './actions';
 import { reasonOf } from './alert';
 import { fetchReason, openImage } from './fetch';
-import { recoverComment, remove, removedBefore, stickyComment } from './moderate';
 import { getPost, inBatches, loadSource, skipInput } from './reddit';
 import { logLine, MEDIA_WAITS, modeOf, record, type Outcome, type Run } from './run';
 import { repostMonths } from './settings';
@@ -136,37 +133,20 @@ async function search(run: Run, post: { id: string; createdAt: number }, image: 
   return { matches: [...best.values()].sort(byBest).slice(0, KEPT_MATCHES), skipped };
 }
 
-/** R9 report: the comment and its sticky, then the comment goes and the post is reported. A marker follows each call, so a retry does only what is left. */
-async function report(run: Run, post: Post, failures: Failure[]): Promise<void> {
-  // shortcut: a kill between a call and its marker repeats the call; a second report is safer than none, so there is no guard for it.
-  const { state, save } = run;
-  const reply = await stickyComment(run, post, failures);
-  if (!state.commentRemoved) {
-    await (reply ?? (await reddit.getCommentById(state.commentId as T1))).remove();
-    state.commentRemoved = true;
-    await save();
-  }
-  if (!state.reported) {
-    await reddit.report(post, { reason: REPORT_REASON });
-    state.reported = true;
-    await save();
-  }
-}
-
 /**
  * An action that began in an earlier attempt (its comment is on the post) ends as it was decided, whatever the mode, the settings and the approval
  * are now, as `finishRemoval` does for `new:`: a comment that says "removed" must have its removal, and a report must take its comment away.
  */
-async function finishBegun(run: Run, post: Post): Promise<Outcome> {
+async function finishBegun(run: Run, post: Post, removedByApp: boolean): Promise<Outcome> {
   const { rec, state } = run;
   const progress = rec.repost!;
   // A mod approval wins over a removal that is not done yet, as in `finishRemoval` of `new:`.
-  if (state.action === 'remove' && post.approved && !state.removed) {
+  if (state.action === 'remove' && post.approved && !removedByApp) {
     progress.status = 'done';
     await record(run, { evt: 'skip', reason: 'approved' });
     return {};
   }
-  await (state.action === 'remove' ? remove(run, post, []) : report(run, post, []));
+  await act(run, post, state.action === 'remove' ? 'remove' : 'report', []);
   progress.status = 'done';
   const similarity = progress.matches.length > 0 ? Math.max(...progress.matches.map((m) => m.similarity)) : undefined;
   await record(run, { evt: 'repost', rules: ['repost'], action: state.action, ...(similarity !== undefined && { similarity }) });
@@ -219,7 +199,7 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, s
   state.action = decision;
   await run.save(); // before the first call
   const failures: Failure[] = [{ rule: 'repost', months: repost.months, createdAt: post.createdAt.getTime(), matches }];
-  await (decision === 'remove' ? remove(run, post, failures) : report(run, post, failures));
+  await act(run, post, decision, failures);
   return finish('done', decision, { similarity });
 }
 
@@ -252,12 +232,11 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
   if ((await goneKind(item.postId)) === 'user') return stop('skipped:deleted');
   const post = await getPost(item.postId);
   if (!post) return stop('skipped:deleted');
-  removedBefore(run, post);
-  const asked = { cfg, mode, post: skipInput(post), appUserId, removedByApp: !!state.removed };
+  const { removedByApp } = resume(run, post);
+  const asked = { cfg, mode, post: skipInput(post), appUserId, removedByApp };
   const fact = stopReason('rp', { ...asked, factsOnly: true }); // before the search for a lost comment: a closed post needs none
   if (fact) return stop(`skipped:${fact}`);
-  await recoverComment(run, post);
-  if (state.commentId !== undefined) return finishBegun(run, post);
+  if (await findLostComment(run, post)) return finishBegun(run, post, removedByApp);
   const reason = stopReason('rp', { ...asked, factsOnly: false });
   if (reason) return stop(`skipped:${reason}`);
 

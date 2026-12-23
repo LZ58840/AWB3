@@ -2,9 +2,10 @@
 import { context, reddit } from '@devvit/web/server';
 import { effectiveRepostMode } from '../core/post';
 import type { Config } from '../core/types';
+import { settle } from './actions';
 import { alert, reasonOf } from './alert';
 import { plural, span } from './menu';
-import { completeRemoval, moderate } from './moderate';
+import { moderate } from './moderate';
 import { forgetPost, moderateRepost } from './repost';
 import { logLine, modeOf, type Tick } from './run';
 import { readConfig } from './settings';
@@ -43,7 +44,7 @@ async function giveUp(item: Item, cfg: Config, rec: PostRecord, reason: string, 
   state.error = reason;
   if (item.kind === 'new') rec.status = 'error';
   else if (item.kind === 'rp') (rec.repost ??= { next: 0, matches: [] }).status = 'error';
-  await completeRemoval({ item, cfg, rec, state, startedAt });
+  await settle({ item, cfg, rec, state, startedAt });
   await savePost(item.postId, rec);
   await audit({ at: Date.now(), postId: item.postId, kind: item.kind, evt: 'error', mode: modeOf(cfg, rec, item.kind), reason });
   await writeLastError(item, reason);
