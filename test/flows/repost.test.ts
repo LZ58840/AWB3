@@ -470,7 +470,7 @@ test('a candidate that is over 30 days old has no thumbnail: the check skips it 
 
 // ---- many images
 
-// 20 decodes and 20 hash sets are about 2 seconds, 6 under the coverage run of CI.
+// 20 decodes and 20 hash sets are about 2 seconds, 6 with coverage on.
 test('a gallery of 20 images is checked one image in a tick (one decode in a request, plan 5.3), so it takes 20 ticks', { timeout: 60_000 }, async (fx) => {
   const { sim } = repostSim(fx);
   const gallery = await sim.submit({ images: Array.from({ length: 20 }, () => VALLEY) });
