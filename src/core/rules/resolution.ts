@@ -2,7 +2,7 @@ import { ORIENTATIONS, orientationOf } from '../post';
 import type { Failure, Orientation, PostImage, Size } from '../types';
 
 // The pattern of legacy `ResolutionMismatch` (rules.py:42), with at most 6 digits: Number() of a very long text is Infinity.
-const TAG = /[(\[]\s?([0-9]{3,6})\s?[Xx×]\s?([0-9]{3,6})\s?[)\]]/g;
+const TAG = /[([]\s?([0-9]{3,6})\s?[Xx×]\s?([0-9]{3,6})\s?[)\]]/g;
 
 export const titleTags = (title: string): Size[] =>
   [...title.matchAll(TAG)].map((m) => ({ width: Number(m[1]), height: Number(m[2]) }));

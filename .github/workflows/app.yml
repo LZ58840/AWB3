@@ -1,5 +1,7 @@
 name: app
 
+# The jobs run the same heph targets as `heph run ci //...` on a computer (see BUILD). heph skips a target when its inputs did not change.
+# No path filter here: `checks` is a required check, and it must report a result for every pull request.
 on:
   push:
     branches: [main]
@@ -8,9 +10,16 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the older run of the same pull request. Each run on main has its own group.
+concurrency:
+  group: app-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  HEPH_DISABLE_TELEMETRY: 1
+
 jobs:
-  node:
-    name: node ${{ matrix.node }}
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -18,49 +27,93 @@ jobs:
       matrix:
         # 24 is the CI version of the plan (7.8). 22 is the version of the dev machine and the lower bound of "engines".
         node: [22, 24]
+        part: [ci_flows, ci_props, ci_rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-      # Dependencies run no install script. Only esbuild's runs again, in the step after: it swaps the esbuild shim for the native binary
-      # (tsx, devvit build). The typecheck and the tests pass with no install script at all (checked with npm ci --ignore-scripts alone).
-      - run: npm ci --ignore-scripts
-      # Plan 7.8: the lint rules. The repo has no eslint; `npm run lint` runs test/lint (the rule "no module state").
-      - run: npm run lint
-      - run: npm run typecheck
-      # One vitest run does both jobs: all tests (seams 1-5, properties, replay) and the coverage of src/core with a gate of 90% on each
-      # metric. vitest.config.ts sets what is covered (src/core/**). The gate is on the command line, so the config does not change.
-      # The property test uses a new seed for each CI run (the number of the run); it prints the seed, so a failure can be repeated with
-      # AWB_PROPS_SEED. Locally and in heph the seed is fixed in test/props/sequences.test.ts, because heph caches a passing run.
-      - run: >-
-          npm test --
-          --coverage.enabled
-          --coverage.reporter=text
-          --coverage.thresholds.lines=90
-          --coverage.thresholds.functions=90
-          --coverage.thresholds.branches=90
-          --coverage.thresholds.statements=90
-        env:
-          AWB_PROPS_SEED: ${{ github.run_id }}
+      # The newest cache of the same Node version and part: from this pull request, else from main. A pull request cannot write that of main.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: heph
+        with:
+          path: .heph/cache
+          key: heph-${{ hashFiles('.hephconfig') }}-${{ matrix.node }}-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: heph-${{ hashFiles('.hephconfig') }}-${{ matrix.node }}-${{ matrix.part }}-
+      - run: heph run ${{ matrix.part }} //... --no-tui
+      # fswalk.db describes the files of this checkout, so another checkout must not get it.
+      - if: ${{ !cancelled() }}
+        run: rm -f .heph/cache/fswalk.db*
+      # Also after a failure, so that the next run does not repeat the targets that passed.
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .heph/cache
+          key: ${{ steps.heph.outputs.cache-primary-key }}
 
-  pytest:
+  # Typecheck, lint, build, the release replay and the Python checks.
+  static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node-version: 24
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
         with:
           python-version: '3.14' # tools/requirements.txt was tested on 3.14
-          cache: pip
-          cache-dependency-path: tools/requirements.txt
-      - run: |
+      # The key has the exact Python version, because a venv links to the interpreter that made it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: venv
+        with:
+          path: tools/.venv
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('tools/requirements.txt') }}
+      - if: steps.venv.outputs.cache-hit != 'true'
+        run: |
           python -m venv tools/.venv
-          . tools/.venv/bin/activate
-          pip install -r tools/requirements.txt
-          python -m pytest tools/tests -q
+          tools/.venv/bin/pip install -r tools/requirements.txt
+      - if: steps.venv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/.venv
+          key: ${{ steps.venv.outputs.cache-primary-key }}
+      # As in the job tests.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: heph
+        with:
+          path: .heph/cache
+          key: heph-${{ hashFiles('.hephconfig') }}-24-ci_static-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: heph-${{ hashFiles('.hephconfig') }}-24-ci_static-
+      - run: heph validate --no-tui
+      # A `ci` target without a part label would run in no job. `heph query` exits 0 also when it finds one.
+      - run: |
+          out=$(heph query -e 'label(ci) && !label(ci_flows) && !label(ci_props) && !label(ci_rest) && !label(ci_static)')
+          echo "ci targets without a part label: ${out:-none}"
+          test -z "$out"
+      - run: heph run ci_static //... --no-tui
+      - if: ${{ !cancelled() }}
+        run: rm -f .heph/cache/fswalk.db*
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .heph/cache
+          key: ${{ steps.heph.outputs.cache-primary-key }}
+
+  # The required check on main. always(): without it, a failed job would skip this one, and GitHub counts a skipped check as passed.
+  checks:
+    needs: [tests, static]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "tests and static: $RESULTS"
+          test "$RESULTS" = 'success success'

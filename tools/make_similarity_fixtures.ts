@@ -136,7 +136,7 @@ function watermark(img: Rgb): Rgb {
   };
   const [x0, y0, w, h] = [img.width - 132, img.height - 48, 120, 38] as const;
   for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) blend(x, y, 0, 0.5);
-  [...'@artist'].forEach((ch, n) => {
+  Array.from('@artist').forEach((ch, n) => {
     GLYPHS[ch]!.forEach((row, r) => {
       for (let bit = 0; bit < 5; bit++) {
         if (!(row & (0x10 >> bit))) continue;
@@ -198,7 +198,10 @@ function coveredBlock(e: Ellipse): number {
       const t = stack.pop()!;
       size++;
       for (const n of [t - 8, t + 8, t % 8 ? t - 1 : -1, t % 8 < 7 ? t + 1 : -1]) {
-        if (n >= 0 && n < 64 && covered[n] && !seen.has(n)) (seen.add(n), stack.push(n));
+        if (n >= 0 && n < 64 && covered[n] && !seen.has(n)) {
+          seen.add(n);
+          stack.push(n);
+        }
       }
     }
     best = Math.max(best, size);

@@ -1,0 +1,4 @@
+# The default rules of ruff.
+target-version = "py310" # the oldest Python for PRAW 8 (tools/requirements.txt)
+line-length = 160 # the width of these files; only the import sorter reads it
+src = ["tools"] # the tests import the tools by their bare names

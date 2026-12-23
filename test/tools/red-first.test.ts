@@ -1,7 +1,7 @@
 // Self-test of tools/red-first.sh (plan 7.5). Each case builds a throwaway git repo with a base commit on `main`. The "pull request"
 // is a set of uncommitted edits: red-first takes the working tree as head. Then the case runs the real script in that repo.
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ const script = join(root, 'tools/red-first.sh');
 
 // GIT_* is removed: a git hook that runs `npm test` would point the child git at the real repo. VITEST*, TEST and FORCE_COLOR are
 // removed so the vitest inside each case does not think it runs in a worker. NODE_V8_COVERAGE is removed so that it does not
-// write into the coverage data of the outer run (CI runs this file with coverage on).
+// write into the coverage data of the outer run (`npm test -- --coverage.enabled`).
 const env: NodeJS.ProcessEnv = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|VITEST|TEST$|FORCE_COLOR$|NODE_V8_COVERAGE$)/.test(key))),
   NO_COLOR: '1',
@@ -145,4 +145,29 @@ test.concurrent('(i) an unknown base ref is an error', slow, async () => {
   const r = await run({}, 'no-such-ref');
   expect(r.code, r.out).toBe(2);
   expect(r.out).toMatch(/unknown ref/);
+});
+
+test.concurrent('(j) it ends early only when nothing that it reads differs from the base; an untracked or ignored test file differs', slow, async () => {
+  const { dir, run } = await pullRequest({ 'README.md': 'a document\n' });
+  const same = await run();
+  expect(same.code, same.out).toBe(0);
+  expect(same.out).toMatch(/nothing that it reads differs from main/);
+  writeFileSync(join(dir, 'test/extra.test.ts'), IMPORT + POSITIVE); // passes on base, so the check must fail
+  const untracked = await run();
+  expect(untracked.code, untracked.out).toBe(1);
+  appendFileSync(join(dir, '.gitignore'), 'test/extra.test.ts\n');
+  const ignored = await run();
+  expect(ignored.code, ignored.out).toBe(1);
+});
+
+test.concurrent('(k) only the test files with new tests run on the base', slow, async () => {
+  const old = `import { appendFileSync } from 'node:fs';\n${IMPORT}${t('negative', "appendFileSync(process.env.RAN!, 'ran');")}`; // an old name: not new
+  const heads: Record<string, string>[] = [{}, { 'src/calc.ts': CALC_ZERO, 'test/zero.test.ts': IMPORT + ZERO }];
+  for (const added of heads) {
+    const { dir, run } = await pullRequest({ 'test/calc.test.ts': old, ...added });
+    const ran = join(dir, 'ran.txt');
+    const r = await run({ RAN: ran });
+    expect(r.code, r.out).toBe(0);
+    expect(existsSync(ran), 'the old test ran').toBe(false);
+  }
 });

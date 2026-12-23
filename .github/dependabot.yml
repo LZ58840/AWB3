@@ -10,6 +10,8 @@ updates:
         patterns: [vitest, '@vitest/*']
       devvit:
         patterns: [devvit, '@devvit/*']
+      oxlint:
+        patterns: ['oxlint*']
     ignore:
       # js-yaml 4+ reads YAML 1.2 (010 = 10). The legacy bot reads the awb wiki page with PyYAML (YAML 1.1); js-yaml 3 agrees with it.
       - dependency-name: js-yaml
@@ -21,6 +23,6 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: github-actions # the actions in .github/workflows are pinned to a commit; this keeps the pins and their version comments current
-    directory: /
+    directories: [/, /.github/actions/setup] # `/` covers .github/workflows, but not a local action
     schedule:
       interval: weekly

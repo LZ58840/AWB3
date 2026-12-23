@@ -197,8 +197,7 @@
   },
   "sourceIgnores": [
     "tools/**",
-    "test/fixtures/private/**",
-    "spikes/**"
+    "test/fixtures/private/**"
   ],
   "scripts": {
     "build": "npm run build"

@@ -20,7 +20,10 @@ function folder(cases: Record<string, { files: Record<string, string | Uint8Arra
   for (const [name, { files, label, urls }] of Object.entries(cases)) {
     const at = join(dir, 'pairs', name);
     mkdirSync(at, { recursive: true });
-    for (const [file, from] of Object.entries(files)) typeof from === 'string' ? copyFileSync(join(fixtures, from), join(at, file)) : writeFileSync(join(at, file), from);
+    for (const [file, from] of Object.entries(files)) {
+      if (typeof from === 'string') copyFileSync(join(fixtures, from), join(at, file));
+      else writeFileSync(join(at, file), from);
+    }
     if (urls) writeFileSync(join(at, 'manifest.json'), JSON.stringify(Object.entries(urls).map(([file, image]) => ({ file, image }))));
     if (label) writeFileSync(join(at, 'label.json'), JSON.stringify(label));
   }

@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": { "typeAware": true, "denyWarnings": true },
+  "categories": { "correctness": "error" },
+  "rules": {
+    // `{ postId: _, ...rest }` is how this repo leaves a field out.
+    "eslint/no-unused-vars": ["error", { "ignoreRestSiblings": true }],
+    // The repo writes `new Array<number>(n)`: with the type argument, n can only be the length.
+    "unicorn/no-new-array": "off"
+  },
+  "overrides": [
+    {
+      "files": ["test/**"],
+      // vi.mocked(redis.zAdd) and vi.isMockFunction(reddit.remove) only look at the method; nothing calls it without its object.
+      "rules": { "typescript/unbound-method": "off" }
+    }
+  ]
+}
