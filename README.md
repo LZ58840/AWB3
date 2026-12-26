@@ -168,7 +168,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 - AWB3 has no repost check in version 3.0.3.
 - AWB3 reads install settings. The legacy bot read the wiki page `awb`. The install settings page rejects a bad value. A rule with a bad setting is off, and AWB3 sends the alert `config`. The legacy bot stopped all moderation without a message.
 - AWB3 numbers the images in a comment by their position in the gallery. The legacy bot numbered only the images that failed.
-- The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself.
+- The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself. The rate limit rule rounds the creation times to the nearest 5 minutes, so a post that is a few minutes early can pass.
 - The source check runs once, at the deadline. The removal can come about 2 minutes later. The legacy bot checked every minute until the deadline.
 - AWB3 checks only images that Reddit hosts. The legacy bot also checked images on other hosts.
 - AWB3 checks a skipped post again only when its flair changes in the first 48 hours. The legacy bot checked skipped posts again for 48 hours.
