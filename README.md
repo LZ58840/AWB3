@@ -115,7 +115,7 @@ Moderators edit these install settings. The install settings page rejects a valu
 | Exempt authors (`exceptAuthors`) | empty | User names, separated by commas, without `u/`. AWB3 does not start a check for posts of these authors. A source check that is already in the queue still runs. The match is exact. |
 | Flair rules (`flairRules`) | empty | One rule on each line: `Flair: value`. The value is `skip`, or a list of `horizontal`, `vertical`, and `square` that the flair allows. A flair that is not in the list gets no flair check. |
 | Check the size tags in the title (`resolutionMismatch`) | off | On or off. |
-| Typo limit in size tags (edits) (`resolutionTypoEdits`) | 1 | A whole number from 0 to 2: the edits that a small typo can have in the width, and in the height. One edit is a digit changed, added, missing, or swapped with its neighbor. 2 also accepts some common sizes for each other, for example 1080 for 1920. |
+| Typo limit in size tags (edits) (`resolutionTypoEdits`) | 1 | A whole number from 0 to 2: the edits that a small typo can have in the width, and in the height. One edit is a digit changed, added, missing, or swapped with its neighbor. A real size can also be a small typo of another one: 1280 for 1080 with 1, and 1080 for 1920 with 2. |
 | Accept swapped width and height (`resolutionAcceptSwapped`) | on | On: a size tag with the exact width and height swapped is a small typo. |
 | Check the minimum size (`resolutionBad`) | off | On or off. Set at least one minimum size. |
 | Minimum size of horizontal images (`minHorizontal`) | empty | Width x height, for example `1920x1080`. Empty means no minimum. |
@@ -220,6 +220,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 - The repost check is new. It works in another way than the legacy one, so the limits of the legacy bot do not fit. A report has its reason in the mod queue. The legacy bot wrote a comment, removed it, and then reported the post.
 - AWB3 reads install settings. The legacy bot read the wiki page `awb`. The install settings page rejects a bad value. A rule with a bad setting is off, and AWB3 sends the alert `config`. The legacy bot stopped all moderation without a message.
 - AWB3 numbers the images in a comment by their position in the gallery. The legacy bot numbered only the images that failed.
+- A post whose only problem is a small typo in the size tag stays up, and AWB3 reports it. The legacy bot removed it. To remove such posts, set the typo limit to 0 and turn off swapped width and height.
 - The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself.
 - The source check runs once, at the deadline. The removal can come about 2 minutes later. The legacy bot checked every minute until the deadline.
 - AWB3 checks only images that Reddit hosts. The legacy bot also checked images on other hosts.

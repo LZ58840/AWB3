@@ -118,6 +118,7 @@ describe('sizeTypos', () => {
   it.each([
     ['a digit changed', '1930x1080'],
     ['a digit too many', '19200x1080'],
+    ['a digit too many in the middle', '19820x1080'],
     ['a digit missing', '192x1080'],
     ['a first digit missing', '920x1080'],
     ['two neighbours swapped', '1920x1008'],
@@ -129,6 +130,7 @@ describe('sizeTypos', () => {
 
   it.each([
     ['1935x1080', '1920x1080'], // two digits changed
+    ['1390x1080', '1920x1080'], // a 9 beside its place, but no swap
     ['1080x1080', '1920x1080'], // 1080 for 1920: two digits changed
   ])('[%s] on a %s image is two edits: no typo at limit 1, a typo at limit 2', (tag, image) => {
     expect(typo(tag, image)).toBe(false);

@@ -115,7 +115,7 @@
       "resolutionTypoEdits": {
         "type": "number",
         "label": "Typo limit in size tags (edits)",
-        "helpText": "The wrong digits that a small typo can have in the width, and in the height, from 0 to 2. One edit is a digit changed, added, missing, or swapped with its neighbor. 2 also accepts some common sizes for each other, for example 1080 for 1920.",
+        "helpText": "The wrong digits that a small typo can have in the width, and in the height, from 0 to 2. One edit is a digit changed, added, missing, or swapped with its neighbor. A real size can also be a small typo of another one: 1280 for 1080 with 1, and 1080 for 1920 with 2.",
         "defaultValue": 1,
         "validationEndpoint": "/internal/settings/validate/resolutionTypoEdits"
       },
