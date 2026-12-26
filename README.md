@@ -81,7 +81,7 @@ When **Report reposts only** is off, AWB3 removes a post that reaches the remova
 What to know before you turn it on:
 - AWB3 knows only the images that were posted while the check was in Dry run or Enforce. In the first months, it finds only the reposts of those images.
 - AWB3 checks one image each minute. A gallery of 20 images takes about 20 minutes.
-- AWB3 stores the hashes of a post that it does not check, but does not report or remove that post. Examples are an approved post, a post with a `skip` flair, and a post of an exempt author.
+- AWB3 also stores the hashes and thumbnails of some posts that it does not check: an approved post, a post with a `skip` flair, and a post of an exempt author. It does not report or remove them as reposts. It stores nothing of a post that is already removed or deleted.
 - AWB3 does not use a match with a post that is removed or deleted now.
 - AWB3 reads the small image that Reddit makes for the first image of a post. For the other images of a gallery it reads the original. It skips an original over 16 megapixels or 20 MiB.
 
