@@ -39,7 +39,7 @@
     "@devvit/web": "0.15.8",
     "fast-png": "8.0.0",
     "fflate": "0.8.4",
-    "hono": "4.13.27",
+    "hono": "4.13.28",
     "jpeg-js": "0.4.4"
   },
   "overrides": {
