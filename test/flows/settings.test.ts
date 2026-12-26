@@ -23,6 +23,9 @@ const bad: [string, unknown, string][] = [
   ['aspectVertical', '10:16 to 9:21', 'The first limit must not be larger than the second limit, for example 9:21 to 10:16.'],
   ['exceptAuthors', 'alice, u/bob', 'Bad user name "u/bob". Write names without u/, separated by commas.'],
   ['flairRules', 'Desktop horizontal', 'Bad line "Desktop horizontal". Write Flair: skip, or Flair: horizontal, vertical, square.'],
+  ['resolutionTypoEdits', -1, 'Write a whole number from 0 to 2.'],
+  ['resolutionTypoEdits', 3, 'Write a whole number from 0 to 2.'],
+  ['resolutionTypoEdits', 1.5, 'Write a whole number from 0 to 2.'],
   ['rateLimitHours', 0, 'Write a whole number from 1 to 720.'],
   ['rateLimitHours', 1.5, 'Write a whole number from 1 to 720.'],
   ['rateLimitPosts', 'many', 'Write a whole number from 1 to 1000.'],
@@ -43,6 +46,7 @@ test('validation: good values are accepted', async (fx) => {
   const good: [string, unknown][] = [
     ['minHorizontal', '1920x1080'], ['minSquare', '1000 X 1000'], ['aspectHorizontal', '16:10 to none'], ['aspectVertical', 'none to 10:16'],
     ['exceptAuthors', 'alice, bob_2, carol-3'], ['flairRules', 'Desktop: horizontal\nOther: skip'], ['rateLimitHours', 24], ['rateLimitPosts', 4],
+    ['resolutionTypoEdits', 0], ['resolutionTypoEdits', 2],
     ['sourceHours', 0.5], ['sourceHours', 696],
   ];
   for (const [name, value] of good) expect(await sim.validate(name, value), name).toEqual({ success: true });

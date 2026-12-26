@@ -4,9 +4,10 @@ import type { Post } from '@devvit/web/server';
 import { NUMBER_SETTINGS } from '../core/config';
 import { evaluateQuick, stopReason } from '../core/evaluate';
 import { effectiveMode, IMAGE_POST_URL, postImages, singleImageUrl, type ImageSource } from '../core/post';
+import { reportReason } from '../core/reasons';
 import { checkSource } from '../core/rules/sourceComment';
-import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
-import { findLostComment, remove, resume } from './actions';
+import type { Config, Failure, Mode, PostImage, RateCandidate, Report } from '../core/types';
+import { findLostComment, remove, report, resume } from './actions';
 import { alert } from './alert';
 import { fetchReason, fetchSize } from './fetch';
 import { getPost, inBatches, loadSource, skipInput } from './reddit';
@@ -44,16 +45,19 @@ function hasPendingImages(post: Post, source: Post | undefined, images: PostImag
  * The end of both flows. A removal that an earlier attempt began (its comment is on the post) is finished as it was decided then: the rules,
  * the mode and the flair at the retry do not matter, because the comment is public, and a comment that says "removed" must have a removal.
  * Otherwise the failures go to Reddit in enforce mode, and in dry-run only to the audit. The action in the audit is what Reddit shows.
+ * `reports` count only without a failure: then the post stays up, and one report has them all.
  */
-async function decide(run: Run, post: Post, mode: Mode, failures: Failure[]): Promise<void> {
+async function decide(run: Run, post: Post, mode: Mode, failures: Failure[], reports: Report[] = []): Promise<void> {
   const { state } = run;
   const began = await findLostComment(run, post);
-  const rules = began ? (state.rules ?? []) : failures.map((f) => f.rule);
+  const rules = began ? (state.rules ?? []) : [...new Set((failures.length > 0 ? failures : reports).map(({ rule }) => rule))];
   state.rules = rules;
-  const removes = began || (failures.length > 0 && mode === 'enforce');
-  if (removes) await remove(run, post, failures);
+  const action = began || failures.length > 0 ? 'remove' : reports.length > 0 ? 'report' : 'none';
+  const acts = began || mode === 'enforce';
+  if (acts && action === 'remove') await remove(run, post, failures);
+  if (acts && action === 'report') await report(run, post, reportReason(reports.map(({ text }) => text)));
   // Only now: `src:` ends at once when an action is written down, so an early write would leave a "removed" comment on a post that stays up.
-  state.action = removes ? 'remove' : rules.length === 0 ? 'none' : 'would-remove';
+  state.action = acts || action === 'none' ? action : `would-${action}`;
   await record(run, { evt: 'decision', rules, action: state.action });
 }
 
@@ -100,6 +104,14 @@ async function moderateNew(run: Run): Promise<Outcome> {
   const removedByApp = resume(run, post);
   // Before the stop check, as in `src:`: a kill can lose the id of a public comment that says "removed".
   if (await findLostComment(run, post)) return finishRemoval(run, post, mode, removedByApp);
+  // Killed, or failed, after the report and before its audit entry. Before the stop check, as in `rp:`: whatever changed since, the report was made.
+  if (state.reported) {
+    state.action = 'report';
+    await record(run, { evt: 'decision', rules: state.rules, action: 'report' });
+    rec.status = 'done';
+    if (mode !== 'off') await queueRepost(cfg, post);
+    return {};
+  }
   const reason = stopReason('new', { cfg, mode, post: skipInput(post), appUserId, removedByApp: false, factsOnly: false });
   if (reason === 'mode-off') {
     // "Off: the app does nothing" (TERMS): no data about the post or its author, no audit entry, no log line, no wait for its images, and no repost
@@ -152,10 +164,10 @@ async function moderateNew(run: Run): Promise<Outcome> {
   }
 
   const history = cfg.rateLimit && post.authorId ? await rateCandidates(post, cfg.rateLimit.hours) : [];
-  const failures = evaluateQuick(cfg, { id: post.id, createdAt: rec.createdAt, title: post.title, flair: post.flair?.text, images }, history);
+  const { failures, reports } = evaluateQuick(cfg, { id: post.id, createdAt: rec.createdAt, title: post.title, flair: post.flair?.text, images }, history);
   // A post that passed waits for the source check at its deadline. A deadline in the past is due now: an earlier time would look like a stalled queue.
   if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, Math.max(Date.now(), rec.createdAt + cfg.sourceComment.hours * HOUR));
-  await decide(run, post, mode, failures);
+  await decide(run, post, mode, failures, reports);
   rec.status = 'done';
   if (state.action !== 'remove') await queueRepost(cfg, post); // a post that the app removed is not alive, so it is not stored (D12)
   return {};

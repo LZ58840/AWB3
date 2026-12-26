@@ -1,11 +1,13 @@
 // Plan 7.3 step 2: each quick rule R2 to R6 through the simulator. The expected comments are cut from the legacy texts
 // (test/core/appendix.ts, test/core/legacyText.ts), never produced by the app code.
-import { expect } from 'vitest';
+import { redis } from '@devvit/web/server';
+import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
 import { A3 } from '../core/appendix';
 import { ASPECT_MIXED, BAD_RESOLUTION_ALL_ORIENTATIONS, FLAIR_MULTI } from '../core/legacyText';
 import { createSim } from '../sim/sim';
-import { ASPECT, BAD_RESOLUTION, comment, FLAIR, MISMATCH, REMOVAL, SUB, test, type Fx } from './helpers';
+import { ASPECT, BAD_RESOLUTION, comment, FLAIR, MISMATCH, recordOf, REMOVAL, SUB, test, type Fx } from './helpers';
+import { repostSim, VALLEY } from './repostSupport';
 
 const names = (calls: { type: string }[]) => calls.map(({ type }) => type);
 const desktop = { flairRules: 'Desktop: horizontal' };
@@ -48,6 +50,101 @@ test('R3 title tag: a title size that no image has is removed (legacy A1 section
   expect(sim.actions(ok.id)).toEqual([]);
   expect(sim.actions(untagged.id)).toEqual([]);
 });
+
+// 3.1: a small typo in a size tag is a report, not a removal (T3 to T5, S4, S5).
+const TYPO = { title: '[1980x1080] Sunset', images: [{ width: 1920, height: 1080 }] };
+const REPORTED = [{ type: 'report', reason: 'Title says 1980x1080, image #1 is 1920x1080' }];
+const decisions = async (sim: { audit(): Promise<unknown[]> }, postId: string) => (await sim.audit()).filter((e) => (e as { postId: string; evt: string }).postId === postId && (e as { evt: string }).evt === 'decision');
+
+test('T4: a post whose only problem is a typo in the size tag stays up and is reported once; the audit has no size text (AC11)', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', resolutionMismatch: true });
+  const post = await sim.submit(TYPO);
+  const gallery = await sim.submit({ ...TYPO, images: [{ width: 1920, height: 1080 }, { width: 1920, height: 1080 }] });
+  await sim.advance('5m');
+  expect(sim.actions(post.id)).toEqual(REPORTED);
+  expect(sim.world.posts.get(post.id)!.removed).toBe(false);
+  expect(sim.actions(gallery.id)).toEqual([{ type: 'report', reason: 'Title says 1980x1080, image #1 is 1920x1080; Title says 1980x1080, image #2 is 1920x1080' }]);
+  for (const { id } of [post, gallery]) {
+    expect(await decisions(sim, id)).toEqual([{ at: expect.any(Number), postId: id, kind: 'new', mode: 'enforce', evt: 'decision', rules: ['resolutionMismatch'], action: 'report' }]);
+  }
+});
+
+test('T4: a typo together with a real mismatch, or with a failure of another rule, is a removal with every size in the comment', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', resolutionMismatch: true, resolutionBad: true, minHorizontal: '1600x1000' });
+  const typo = await sim.submit(TYPO);
+  const gallery = await sim.submit({ ...TYPO, images: [{ width: 1920, height: 1080 }, { width: 1600, height: 1200 }] });
+  const small = await sim.submit({ title: '[1290x720]', images: [{ width: 1280, height: 720 }] });
+  await sim.advance('2m');
+  expect(sim.actions(typo.id)).toEqual(REPORTED);
+  const text = (id: string) => sim.actions(id).flatMap((action) => (action.type === 'comment' ? [action.text] : [])).join();
+  for (const { id } of [gallery, small]) expect(names(sim.actions(id))).toEqual(['comment', 'distinguish', 'lock', 'remove']);
+  expect(text(gallery.id)).toContain('Mismatched resolution: 1920x1080, 1600x1200');
+  expect(text(small.id)).toContain('Mismatched resolution: 1280x720');
+  expect(text(small.id)).toContain('**Bad resolution.**');
+});
+
+test('T4: a typo in dry run is only written down, and a skip flair or an exempt author gives no report', async (fx) => {
+  const sim = createSim(app, fx);
+  const inst = sim.install(SUB, { mode: 'dry-run', resolutionMismatch: true, exceptAuthors: 'exempt', flairRules: 'Free: skip' });
+  const dry = await sim.submit(TYPO);
+  await sim.advance('2m');
+  expect(await decisions(sim, dry.id)).toEqual([expect.objectContaining({ rules: ['resolutionMismatch'], action: 'would-report' })]);
+  inst.set({ mode: 'enforce' });
+  const exempt = await sim.submit({ ...TYPO, author: 'exempt' });
+  const free = await sim.submit({ ...TYPO, flair: 'Free' });
+  await sim.advance('2m');
+  for (const { id } of [dry, exempt, free]) expect(sim.actions(id)).toEqual([]);
+});
+
+test('T3: with the limit 0 and swapped sides off, a typo is removed with the comment of 3.0', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', resolutionMismatch: true, resolutionTypoEdits: 0, resolutionAcceptSwapped: false });
+  const typo = await sim.submit(TYPO);
+  const swapped = await sim.submit({ ...TYPO, title: '[1080x1920]' });
+  await sim.advance('2m');
+  const text = (tag: string) => comment(MISMATCH.replace('1920x1080', tag).replace('1600x1200', '1920x1080'));
+  expect(sim.actions(typo.id)).toEqual(REMOVAL(text('1980x1080')));
+  expect(sim.actions(swapped.id)).toEqual(REMOVAL(text('1080x1920')));
+});
+
+test('T5: a post with a typo report still gets the source check: removed at the deadline without a comment of its author, else it stays', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, { mode: 'enforce', resolutionMismatch: true, sourceComment: true });
+  const silent = await sim.submit(TYPO);
+  const sourced = await sim.submit({ ...TYPO, author: 'alice' });
+  await sim.advance('5m');
+  expect(sim.actions(silent.id)).toEqual(REPORTED);
+  await sim.comment(sourced.id, 'alice', 'Source: the artist');
+  await sim.advance('61m');
+  expect(names(sim.actions(silent.id))).toEqual(['report', 'comment', 'distinguish', 'lock', 'remove']);
+  expect(sim.actions(sourced.id)).toEqual(REPORTED);
+});
+
+for (const [change, repost] of [['nothing', 'done'], ['an approval', 'indexed'], ['dry run', 'done'], ['mode off', undefined]] as const) {
+  test(`S5: a report whose audit entry failed is not sent again: the retry only writes it down, also after ${change}`, async (fx) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { sim, inst } = repostSim(fx, { resolutionMismatch: true });
+    const post = await sim.submit({ title: '[649x360]', images: [VALLEY] });
+    const zAdd = redis.zAdd.bind(redis);
+    const audit = vi.spyOn(redis, 'zAdd').mockImplementation((key, ...members) => (key.startsWith('audit:') ? Promise.reject(new Error('Redis is down')) : zAdd(key, ...members)));
+    const reported = [{ type: 'report', reason: 'Title says 649x360, image #1 is 640x360' }];
+    await sim.runJob('tick');
+    audit.mockRestore();
+    expect(sim.actions(post.id)).toEqual(reported);
+    expect(await decisions(sim, post.id)).toEqual([]);
+    if (change === 'an approval') await sim.approve(post.id);
+    if (change === 'dry run') inst.set({ mode: 'dry-run' });
+    if (change === 'mode off') inst.set({ mode: 'off' });
+    await sim.advance('5m');
+    expect(sim.actions(post.id)).toEqual(reported);
+    expect(await decisions(sim, post.id)).toEqual([expect.objectContaining({ rules: ['resolutionMismatch'], action: 'report' })]);
+    const record = await recordOf(sim, post.id);
+    expect(record).toMatchObject({ status: 'done', items: { new: { action: 'report' } } });
+    expect(record?.repost?.status).toBe(repost);
+  });
+}
 
 test('R4 minimum size: a gallery gets one section for each orientation, numbered by gallery position (legacy)', async (fx) => {
   const sim = createSim(app, fx);

@@ -239,8 +239,8 @@ const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 /** The names of the corpora in test/fixtures: legacy-corpus-<name>.json. */
 export const corpusNames = (): string[] => readdirSync(FIXTURES).flatMap((file) => /^legacy-corpus-(.+)\.json$/.exec(file)?.slice(1) ?? []);
 
-/** A corpus and its legacy settings (legacy-config-<name>.yaml). A file that is missing is an error: a corpus without its settings is not replayed by guess. */
+/** A corpus and its legacy settings (legacy-config-<name>.yaml), without the typo grace of 3.1, which legacy does not have. A file that is missing is an error: a corpus without its settings is not replayed by guess. */
 export function loadCorpus(name: string): { corpus: Corpus; settings: Settings } {
   const read = (file: string) => readFileSync(FIXTURES + file, 'utf8');
-  return { corpus: JSON.parse(read(`legacy-corpus-${name}.json`)) as Corpus, settings: legacySettings(parseYaml(read(`legacy-config-${name}.yaml`))) };
+  return { corpus: JSON.parse(read(`legacy-corpus-${name}.json`)) as Corpus, settings: { ...legacySettings(parseYaml(read(`legacy-config-${name}.yaml`))), resolutionTypoEdits: 0, resolutionAcceptSwapped: false } };
 }

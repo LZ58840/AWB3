@@ -2,8 +2,8 @@ import { isDeleted, skipsAsRemoved } from './post';
 import { checkAspect } from './rules/aspectRatio';
 import { checkFlair } from './rules/flair';
 import { checkRateLimit } from './rules/rateLimit';
-import { checkMismatch, checkResolutionBad } from './rules/resolution';
-import type { Config, Failure, Mode, PostSnapshot, PostState, RateCandidate } from './types';
+import { checkMismatch, checkResolutionBad, sizeTypos } from './rules/resolution';
+import type { Config, Failure, Mode, PostSnapshot, PostState, RateCandidate, Report } from './types';
 
 export interface SkipInput extends PostState {
   /** Undefined for a deleted account. */
@@ -68,14 +68,16 @@ export const stopReason = (flow: keyof typeof REASONS, input: StopInput): StopRe
 
 /**
  * The quick rules R2 to R6 in legacy order. `history`: the other posts of the author that are near the post in time;
- * it is needed only when the rate-limit rule is on.
+ * it is needed only when the rate-limit rule is on. When the only failure is a size tag with a small typo, it is a report and no failure.
  */
-export function evaluateQuick(cfg: Config, post: PostSnapshot, history: RateCandidate[]): Failure[] {
-  return [
+export function evaluateQuick(cfg: Config, post: PostSnapshot, history: RateCandidate[]): { failures: Failure[]; reports: Report[] } {
+  const failures = [
     checkFlair(cfg.flairRules, post.flair, post.images),
     cfg.resolutionMismatch ? checkMismatch(post.title, post.images) : undefined,
     cfg.resolutionBad && checkResolutionBad(cfg.resolutionBad, post.images),
     cfg.aspectRatio && checkAspect(cfg.aspectRatio, post.images),
     cfg.rateLimit && checkRateLimit(cfg.rateLimit, post.createdAt, history),
   ].filter((f) => f !== undefined);
+  const typos = cfg.resolutionMismatch && failures.length === 1 && failures[0]!.rule === 'resolutionMismatch' ? sizeTypos(post.title, post.images, cfg.resolutionMismatch) : [];
+  return typos.length > 0 ? { failures: [], reports: typos.map((text) => ({ rule: 'resolutionMismatch', text })) } : { failures, reports: [] };
 }

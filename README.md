@@ -21,7 +21,7 @@ A moderator turns on each rule in the install settings. All rules are off by def
 | Rule | What AWB3 does |
 |---|---|
 | Flair Rules | For a flair with a list of orientations, removes a post that has an image of a different orientation. A post with a `skip` flair is not checked. |
-| Mismatched Resolution | Removes a post when the title has a size tag, for example [1920x1080], and an image has a size that no tag lists. |
+| Mismatched Resolution | Removes a post when the title has a size tag, for example [1920x1080], and an image has a size that no tag lists. If a small typo in the tag is the only problem, AWB3 reports the post and does not remove it. |
 | Resolution Thresholds | Removes a post when an image is smaller than the minimum size for its orientation. |
 | Aspect Ratio Thresholds | Removes a post when an image is too tall or too wide for its orientation. AWB3 does not check square images. |
 | Rate Limiting | Removes a post when its author already made the allowed number of posts in the time window. |
@@ -115,6 +115,8 @@ Moderators edit these install settings. The install settings page rejects a valu
 | Exempt authors (`exceptAuthors`) | empty | User names, separated by commas, without `u/`. AWB3 does not start a check for posts of these authors. A source check that is already in the queue still runs. The match is exact. |
 | Flair rules (`flairRules`) | empty | One rule on each line: `Flair: value`. The value is `skip`, or a list of `horizontal`, `vertical`, and `square` that the flair allows. A flair that is not in the list gets no flair check. |
 | Check the size tags in the title (`resolutionMismatch`) | off | On or off. |
+| Typo limit in size tags (edits) (`resolutionTypoEdits`) | 1 | A whole number from 0 to 2: the edits that a small typo can have in the width, and in the height. One edit is a digit changed, added, missing, or swapped with its neighbor. 2 also accepts some common sizes for each other, for example 1080 for 1920. |
+| Accept swapped width and height (`resolutionAcceptSwapped`) | on | On: a size tag with the exact width and height swapped is a small typo. |
 | Check the minimum size (`resolutionBad`) | off | On or off. Set at least one minimum size. |
 | Minimum size of horizontal images (`minHorizontal`) | empty | Width x height, for example `1920x1080`. Empty means no minimum. |
 | Minimum size of vertical images (`minVertical`) | empty | The same format, for example `900x1600`. |
@@ -143,7 +145,7 @@ Moderators edit these install settings. The install settings page rejects a valu
 ## Modes
 - `off` - AWB3 does not check, comment, pin, lock, remove, or report. It writes no audit entry and no rate-limit record for a post. It keeps a status record for each post. When an author deletes a post, AWB3 still deletes its image data. Errors still go to the log. The alerts still work.
 - `dry-run` - AWB3 checks each post and writes the result to its audit log. The result is "would remove", "would report", or "no action". AWB3 does not comment, pin, lock, remove, or report.
-- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. A report has no comment.
+- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. For a small typo in a size tag, or a repost, AWB3 only reports the post. A report has no comment.
 
 The repost check has its own mode with the same three values. The lower of the two modes applies: with **Mode** on Dry run, the repost check takes no action. When the repost check is off, AWB3 fetches no image for it and stores no new image data.
 

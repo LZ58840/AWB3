@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkMismatch, checkResolutionBad, parseSize, titleTags } from '../../src/core/rules/resolution';
+import { checkMismatch, checkResolutionBad, parseSize, sizeTypos, titleTags } from '../../src/core/rules/resolution';
 import { img } from './helpers';
 
 // Expected values: legacy L§1.2 description of the regex
@@ -90,6 +90,76 @@ describe('checkMismatch', () => {
   it('does not fail because a tag has no image, or because there are no images', () => {
     expect(checkMismatch('[1920x1080] [3840x2160]', [img(1920, 1080)])).toBeUndefined();
     expect(checkMismatch('[1920x1080]', [])).toBeUndefined();
+  });
+});
+
+// 3.1, T1, T2 and T6 (the examples of the owner): a mismatch that is only a small typo in the size tag gives a text for a report.
+describe('sizeTypos', () => {
+  const at = (typoEdits: number, acceptSwapped = true) => ({ typoEdits, acceptSwapped });
+  /** Is the tag a typo of the one image? */
+  const typo = (tag: string, image: string, cfg = at(1)) => {
+    expect(typeof sizeTypos).toBe('function');
+    const [width, height] = image.split('x').map(Number);
+    return sizeTypos(`Art [${tag}]`, [img(width!, height!)], cfg).length > 0;
+  };
+
+  it.each([
+    ['1980x1080', '1920x1080', true],
+    ['1290x1080', '1920x1080', true],
+    ['1080x1920', '1920x1080', true],
+    ['1920x1080', '1920x1200', false],
+    ['3840x2160', '1920x1080', false],
+    ['1980x1800', '1920x1080', true],
+    ['2560x1440', '2560x1600', false],
+  ])('at the defaults, [%s] on a %s image: %s', (tag, image, expected) => {
+    expect(typo(tag, image)).toBe(expected);
+  });
+
+  it.each([
+    ['a digit changed', '1930x1080'],
+    ['a digit too many', '19200x1080'],
+    ['a digit missing', '192x1080'],
+    ['a first digit missing', '920x1080'],
+    ['two neighbours swapped', '1920x1008'],
+    ['one edit in each side', '1930x1081'],
+  ])('%s is one edit: a typo at limit 1, not at limit 0', (_name, tag) => {
+    expect(typo(tag, '1920x1080')).toBe(true);
+    expect(typo(tag, '1920x1080', at(0))).toBe(false);
+  });
+
+  it.each([
+    ['1935x1080', '1920x1080'], // two digits changed
+    ['1080x1080', '1920x1080'], // 1080 for 1920: two digits changed
+  ])('[%s] on a %s image is two edits: no typo at limit 1, a typo at limit 2', (tag, image) => {
+    expect(typo(tag, image)).toBe(false);
+    expect(typo(tag, image, at(2))).toBe(true);
+  });
+
+  it('three edits in one side are no typo at limit 2', () => {
+    expect(typo('1111x1080', '1920x1080', at(2))).toBe(false);
+    expect(typo('1920x1080', '1920x1080', at(2)), 'the right tag').toBe(false);
+  });
+
+  it('exact swapped sides are a typo only with the setting on, also at limit 0', () => {
+    expect(typo('1080x1920', '1920x1080', at(0))).toBe(true);
+    expect(typo('1080x1920', '1920x1080', at(1, false))).toBe(false);
+    expect(typo('1080x1930', '1920x1080'), 'swapped with one wrong digit').toBe(false);
+  });
+
+  it('gives one text for each mismatched image, with its gallery position and the first tag that is a typo of it (T4)', () => {
+    expect(typeof sizeTypos).toBe('function');
+    const images = [img(1920, 1080, 1), img(3840, 2160, 2), img(1920, 1200, 3)];
+    expect(sizeTypos('[1920x1080] [800x600] (3480x2160] [3841x2160] [1020x1200]', images, at(1))).toEqual([
+      'Title says 3480x2160, image #2 is 3840x2160',
+      'Title says 1020x1200, image #3 is 1920x1200',
+    ]);
+  });
+
+  it('gives nothing when one mismatched image is no typo, or when nothing is mismatched', () => {
+    expect(typeof sizeTypos).toBe('function');
+    expect(sizeTypos('[1980x1080]', [img(1920, 1080, 1), img(800, 600, 2)], at(1))).toEqual([]);
+    expect(sizeTypos('[1920x1080]', [img(1920, 1080)], at(1))).toEqual([]);
+    expect(sizeTypos('Nice art', [img(1920, 1080)], at(1))).toEqual([]);
   });
 });
 

@@ -16,12 +16,14 @@ const page = (name: string) => readFileSync(join(root, 'test/fixtures', `legacy-
 // The command line cases start tsx.
 vi.setConfig({ testTimeout: 30_000 });
 
-// The 25 settings of devvit.json in its order. They are written here again on purpose: a new setting needs a decision in the tool.
+// The 27 settings of devvit.json in its order. They are written here again on purpose: a new setting needs a decision in the tool.
 const KEYS = [
   'mode',
   'exceptAuthors',
   'flairRules',
   'resolutionMismatch',
+  'resolutionTypoEdits',
+  'resolutionAcceptSwapped',
   'resolutionBad',
   'minHorizontal',
   'minVertical',
@@ -51,6 +53,8 @@ const DEFAULTS = {
   exceptAuthors: '',
   flairRules: '',
   resolutionMismatch: false,
+  resolutionTypoEdits: 1,
+  resolutionAcceptSwapped: true,
   resolutionBad: false,
   minHorizontal: '',
   minVertical: '',
@@ -80,6 +84,8 @@ const ANIMEWALLPAPER = {
   exceptAuthors: 'AutoModerator,user00001,user00002',
   flairRules: 'Mobile: vertical\nDesktop: horizontal\nAnimated: skip\nMisc: skip',
   resolutionMismatch: true,
+  resolutionTypoEdits: 1,
+  resolutionAcceptSwapped: true,
   resolutionBad: true,
   minHorizontal: '1920x1080',
   minVertical: '900x1600',
@@ -122,6 +128,8 @@ flairRules:
   Animated: skip
   Misc: skip
 resolutionMismatch: true
+resolutionTypoEdits: 1
+resolutionAcceptSwapped: true
 resolutionBad: true
 minHorizontal: 1920x1080
 minVertical: 900x1600
@@ -191,7 +199,7 @@ describe('the two real legacy pages', () => {
     expect(problems).toEqual([]);
   });
 
-  it.each(['animewallpaper', 'animephonewallpapers'])('%s: all 25 settings, in the order of devvit.json', (name) => {
+  it.each(['animewallpaper', 'animephonewallpapers'])('%s: all 27 settings, in the order of devvit.json', (name) => {
     expect(Object.keys(convert(page(name)).settings)).toEqual(KEYS);
   });
 

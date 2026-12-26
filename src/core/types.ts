@@ -53,6 +53,12 @@ export interface AspectLimits {
   upper?: Ratio;
 }
 
+/** What counts as a small typo in a size tag. `typoEdits`: the edits that are allowed in the width, and in the height. */
+export interface TypoConfig {
+  typoEdits: number;
+  acceptSwapped: boolean;
+}
+
 export interface RateLimitConfig {
   hours: number;
   posts: number;
@@ -76,7 +82,7 @@ export interface Config {
   mode: Mode;
   exceptAuthors: string[];
   flairRules: FlairRules;
-  resolutionMismatch: boolean;
+  resolutionMismatch?: TypoConfig;
   resolutionBad?: Partial<Record<Orientation, Size>>;
   aspectRatio?: Partial<Record<'horizontal' | 'vertical', AspectLimits>>;
   rateLimit?: RateLimitConfig;
@@ -95,6 +101,12 @@ export interface RepostMatch {
   matchCreatedAt: number;
   /** Percent, 0 to 100. */
   similarity: number;
+}
+
+/** One finding that a mod must look at, on a post that broke no rule. `text` is its part of the report reason. */
+export interface Report {
+  rule: string;
+  text: string;
 }
 
 /** One failed rule with the facts that the message needs. Section lists hold only non-empty entries. */

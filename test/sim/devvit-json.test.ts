@@ -53,7 +53,7 @@ test('three moderator menu items; each form name that a menu can show has a subm
 test('the install settings of plan section 5.6, in display order', () => {
   expect(Object.keys(settings)).toEqual([
     'mode', 'exceptAuthors', 'flairRules',
-    'resolutionMismatch',
+    'resolutionMismatch', 'resolutionTypoEdits', 'resolutionAcceptSwapped',
     'resolutionBad', 'minHorizontal', 'minVertical', 'minSquare',
     'aspectRatio', 'aspectHorizontal', 'aspectVertical',
     'rateLimit', 'rateLimitHours', 'rateLimitPosts', 'rateLimitCountDeleted',
@@ -69,10 +69,10 @@ test('free-form settings have a validation route named after the setting; toggle
   }
 });
 
-test('plan defaults: everything off, rate limit 24 h and 4 posts, source 1 h, a repost is only reported', () => {
+test('plan defaults: everything off, one typo in a size tag, rate limit 24 h and 4 posts, source 1 h, a repost is only reported', () => {
   const defaults = Object.fromEntries(Object.entries(devvit.settings.subreddit).map(([name, s]) => [name, (s as { defaultValue?: unknown }).defaultValue]));
   expect(defaults).toMatchObject({
-    mode: 'off', exceptAuthors: '', flairRules: '', resolutionMismatch: false, resolutionBad: false, aspectRatio: false,
+    mode: 'off', exceptAuthors: '', flairRules: '', resolutionMismatch: false, resolutionTypoEdits: 1, resolutionAcceptSwapped: true, resolutionBad: false, aspectRatio: false,
     rateLimit: false, rateLimitHours: 24, rateLimitPosts: 4, rateLimitCountDeleted: false, sourceComment: false, sourceHours: 1,
     repostMode: 'off', repostReportOnly: true, repostMonths: 6, repostReportAt: 94, repostRemoveAt: 98, repostGate: 22, repostNcc: 0.8, repostMinTiles: 85,
   });

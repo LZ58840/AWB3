@@ -157,14 +157,15 @@ describe('evaluateQuick', () => {
   const T = Date.UTC(2024, 11, 4, 11, 35, 0);
   const snapshot = (o: Partial<PostSnapshot> = {}): PostSnapshot => ({ id: 'cur', createdAt: T, title: 'Nice art', images: [], ...o });
   const SUB = 'Animewallpaper';
+  const TYPO = { typoEdits: 1, acceptSwapped: true }; // the defaults
 
   it('gives no failure when every rule is off', () => {
-    expect(evaluateQuick(cfg(), snapshot({ images: [img(100, 100)] }), [])).toEqual([]);
+    expect(evaluateQuick(cfg(), snapshot({ images: [img(100, 100)] }), []).failures).toEqual([]);
   });
 
   it('renders L Appendix A1: a Desktop post, one 1600x1200 image, tag [1920x1080]', () => {
     const config = cfg({
-      resolutionMismatch: true,
+      resolutionMismatch: TYPO,
       resolutionBad: { horizontal: { width: 1920, height: 1080 } },
       aspectRatio: { horizontal: parseAspect('16:10 to none') },
       flairRules: new Map([['Desktop', ['horizontal' as const]]]),
@@ -174,13 +175,13 @@ describe('evaluateQuick', () => {
       flair: 'Desktop',
       images: [{ n: 1, url: 'https://i.redd.it/abc123.png', width: 1600, height: 1200 }],
     });
-    expect(renderComment(SUB, evaluateQuick(config, post, []))).toBe(A1);
+    expect(renderComment(SUB, evaluateQuick(config, post, []).failures)).toBe(A1);
   });
 
   it('renders L Appendix A2: a vertical image under the Desktop flair', () => {
     const config = cfg({ flairRules: new Map([['Desktop', ['horizontal' as const]]]) });
     const post = snapshot({ flair: 'Desktop', images: [{ n: 1, url: 'https://i.redd.it/v1.jpg', width: 900, height: 1600 }] });
-    expect(renderComment(SUB, evaluateQuick(config, post, []))).toBe(A2);
+    expect(renderComment(SUB, evaluateQuick(config, post, []).failures)).toBe(A2);
   });
 
   it('renders L Appendix A3: the fifth post in 24 hours with a limit of 4 (deleted posts count)', () => {
@@ -189,20 +190,20 @@ describe('evaluateQuick', () => {
     const earlier = (id: string, before: number): RateCandidate => ({ id, createdAt: T - before, ...state() });
     const history = [earlier('p1', 20 * HOUR + 15 * MIN), earlier('p2', 5 * HOUR), earlier('p3', HOUR + MIN), earlier('p4', 30_000)];
     const config = cfg({ rateLimit: { hours: 24, posts: 4, countDeleted: true } });
-    expect(renderComment(SUB, evaluateQuick(config, snapshot(), history))).toBe(A3);
+    expect(renderComment(SUB, evaluateQuick(config, snapshot(), history).failures)).toBe(A3);
   });
 
   it('runs the rules in legacy order: flair, mismatch, bad resolution, aspect ratio, rate limit', () => {
     const config = cfg({
       flairRules: new Map([['Desktop', ['horizontal' as const]]]),
-      resolutionMismatch: true,
+      resolutionMismatch: TYPO,
       resolutionBad: { vertical: { width: 900, height: 1600 } },
       aspectRatio: { vertical: parseAspect('9:21 to 10:16') },
       rateLimit: { hours: 24, posts: 1, countDeleted: false },
     });
     const post = snapshot({ title: '[1920x1080]', flair: 'Desktop', images: [img(800, 1000)] });
     const history = [{ id: 'old', createdAt: T - 60_000, ...state() }];
-    expect(evaluateQuick(config, post, history).map((f) => f.rule)).toEqual([
+    expect(evaluateQuick(config, post, history).failures.map((f) => f.rule)).toEqual([
       'flair',
       'resolutionMismatch',
       'resolutionBad',
@@ -213,13 +214,13 @@ describe('evaluateQuick', () => {
 
   it('does not run the mismatch rule when it is off, although the title has a tag that no image matches', () => {
     const post = snapshot({ title: '[1920x1080]', images: [img(800, 600)] });
-    expect(evaluateQuick(cfg({ resolutionMismatch: false }), post, [])).toEqual([]);
+    expect(evaluateQuick(cfg({ resolutionMismatch: undefined }), post, []).failures).toEqual([]);
   });
 
   it('does not run a rule that is off, also when its input would fail', () => {
-    const config = cfg({ resolutionMismatch: true });
+    const config = cfg({ resolutionMismatch: TYPO });
     const post = snapshot({ title: '[1920x1080]', images: [img(800, 600)] });
-    expect(evaluateQuick(config, post, []).map((f) => f.rule)).toEqual(['resolutionMismatch']);
+    expect(evaluateQuick(config, post, []).failures.map((f) => f.rule)).toEqual(['resolutionMismatch']);
   });
 
   // D1: the number is the gallery position. Legacy would write "#1, #2" here.
@@ -229,8 +230,27 @@ describe('evaluateQuick', () => {
       flair: 'Desktop',
       images: [img(1920, 1080, 1), img(900, 1600, 2, 'https://i.redd.it/b.png'), img(800, 1500, 3, 'https://i.redd.it/c.png')],
     });
-    expect(renderComment(SUB, evaluateQuick(config, post, []))).toContain(
+    expect(renderComment(SUB, evaluateQuick(config, post, []).failures)).toContain(
       '\t- [Image #2](https://i.redd.it/b.png), [Image #3](https://i.redd.it/c.png) are vertical.',
     );
+  });
+
+  // 3.1, T4: a small typo in a size tag is a report only when nothing else fails.
+  const typo = (n: number) => ({ rule: 'resolutionMismatch', text: `Title says 1980x1080, image #${n} is 1920x1080` });
+
+  it('gives a report for each image and no failure when a typo explains every mismatch', () => {
+    const post = snapshot({ title: '[1980x1080]', images: [img(1920, 1080, 1), img(1920, 1080, 2)] });
+    expect(evaluateQuick(cfg({ resolutionMismatch: TYPO }), post, [])).toEqual({ failures: [], reports: [typo(1), typo(2)] });
+    expect(evaluateQuick(cfg(), post, [])).toEqual({ failures: [], reports: [] });
+  });
+
+  it('gives only failures, with every mismatch in them, when another image is no typo or another rule fails', () => {
+    const real = snapshot({ title: '[1980x1080]', images: [img(1920, 1080, 1), img(1600, 1200, 2)] });
+    expect(evaluateQuick(cfg({ resolutionMismatch: TYPO }), real, [])).toEqual({
+      failures: [{ rule: 'resolutionMismatch', tagged: [{ width: 1980, height: 1080 }], mismatched: [{ width: 1920, height: 1080 }, { width: 1600, height: 1200 }] }],
+      reports: [],
+    });
+    const small = evaluateQuick(cfg({ resolutionMismatch: TYPO, resolutionBad: { horizontal: { width: 2560, height: 1440 } } }), snapshot({ title: '[1980x1080]', images: [img(1920, 1080)] }), []);
+    expect(small).toEqual({ failures: [expect.objectContaining({ rule: 'resolutionMismatch' }), expect.objectContaining({ rule: 'resolutionBad' })], reports: [] });
   });
 });
