@@ -1,6 +1,6 @@
 // Plan 9 and 7.3 step 6: the mod menus "AWB: status" and "AWB: explain" show facts from Redis in the info form; every
 // endpoint of devvit.json has a route that answers JSON.
-import { reddit } from '@devvit/web/server';
+import { reddit, redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
 import { createSim, type Sim } from '../sim/sim';
@@ -52,10 +52,12 @@ test('AWB: status shows the mode, the last tick, the queue, the errors and the d
     'Errors in a row: 0',
     'Last error: none',
     'p95 time from submit to action, quick rules, 7 days: 60 seconds', // the removal came at the tick of minute 1
-    'Decisions today: 2 (1 remove, 0 would remove, 1 no action); skipped: 1',
-    'Decisions in 7 days: 2 (1 remove, 0 would remove, 1 no action); skipped: 1',
+    'Decisions today: 2 (1 remove, 0 would remove, 0 report, 0 would report, 1 no action); skipped: 1',
+    'Decisions in 7 days: 2 (1 remove, 0 would remove, 0 report, 0 would report, 1 no action); skipped: 1',
     'Rules that removed or would remove today: resolutionBad 1',
     'Rules that removed or would remove in 7 days: resolutionBad 1',
+    'Rules that reported or would report today: none',
+    'Rules that reported or would report in 7 days: none',
   ]);
 });
 
@@ -73,11 +75,27 @@ test('AWB: status shows a late queue, an old tick, and counts the day and the 7 
     'Errors in a row: 0',
     'Last error: none',
     'p95 time from submit to action, quick rules, 7 days: 60 seconds',
-    'Decisions today: 0 (0 remove, 0 would remove, 0 no action); skipped: 0',
-    'Decisions in 7 days: 2 (0 remove, 1 would remove, 1 no action); skipped: 1',
+    'Decisions today: 0 (0 remove, 0 would remove, 0 report, 0 would report, 0 no action); skipped: 0',
+    'Decisions in 7 days: 2 (0 remove, 1 would remove, 0 report, 0 would report, 1 no action); skipped: 1',
     'Rules that removed or would remove today: none',
     'Rules that removed or would remove in 7 days: resolutionBad 1',
+    'Rules that reported or would report today: none',
+    'Rules that reported or would report in 7 days: none',
   ]);
+});
+
+test('AWB: status counts the reports of the quick rules, with their rules in a line of their own, and not among the removals', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, rule);
+  const at = Date.now();
+  const entries: [string, string[]][] = [['remove', ['resolutionBad']], ['report', ['resolutionMismatch']], ['report', ['resolutionMismatch', 'unchecked']], ['would-report', ['unchecked']], ['none', []]];
+  for (const [i, [action, rules]] of entries.entries()) {
+    await redis.zAdd('audit:2026-12-08', { member: JSON.stringify({ at, postId: `t3_x${i}`, kind: 'new', evt: 'decision', mode: 'enforce', rules, action }), score: at });
+  }
+  const lines = infoText(await sim.menu('AWB: status')).split('\n');
+  expect(lines).toContain('Decisions today: 5 (1 remove, 0 would remove, 2 report, 1 would report, 1 no action); skipped: 0');
+  expect(lines).toContain('Rules that removed or would remove today: resolutionBad 1');
+  expect(lines).toContain('Rules that reported or would report today: resolutionMismatch 2, unchecked 2');
 });
 
 test('AWB: status shows the errors in a row and the last error', async (fx) => {

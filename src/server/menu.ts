@@ -33,12 +33,15 @@ export function span(ms: number): string {
 function decisions(label: string, entries: AuditEntry[]): string[] {
   const made = entries.filter((e) => e.evt === 'decision');
   const count = (action: string) => made.filter((e) => e.action === action).length;
-  const rules = new Map<string, number>();
-  for (const e of made) if (e.action !== 'none') for (const rule of e.rules ?? []) rules.set(rule, (rules.get(rule) ?? 0) + 1);
-  const top = [...rules].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([rule, n]) => `${rule} ${n}`);
+  const rulesOf = (action: 'remove' | 'report') => {
+    const rules = new Map<string, number>();
+    for (const e of made) if (e.action === action || e.action === `would-${action}`) for (const rule of e.rules ?? []) rules.set(rule, (rules.get(rule) ?? 0) + 1);
+    return [...rules].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([rule, n]) => `${rule} ${n}`).join(', ') || 'none';
+  };
   return [
-    `Decisions ${label}: ${made.length} (${count('remove')} remove, ${count('would-remove')} would remove, ${count('none')} no action); skipped: ${entries.filter((e) => e.evt === 'skip').length}`,
-    `Rules that removed or would remove ${label}: ${top.join(', ') || 'none'}`,
+    `Decisions ${label}: ${made.length} (${count('remove')} remove, ${count('would-remove')} would remove, ${count('report')} report, ${count('would-report')} would report, ${count('none')} no action); skipped: ${entries.filter((e) => e.evt === 'skip').length}`,
+    `Rules that removed or would remove ${label}: ${rulesOf('remove')}`,
+    `Rules that reported or would report ${label}: ${rulesOf('report')}`,
   ];
 }
 
@@ -68,8 +71,8 @@ export async function status(): Promise<UiResponse> {
   const created = await loadPosts([...acted.keys()]);
   const latency = p95([...acted].flatMap(([, at], i) => (created[i]?.createdAt === undefined ? [] : [at - created[i]!.createdAt!])));
   const today = new Date(now).toISOString().slice(0, 10);
-  const [todayDecisions, todayRules] = decisions('today', week.filter((e) => new Date(e.at).toISOString().slice(0, 10) === today));
-  const [weekDecisions, weekRules] = decisions('in 7 days', week);
+  const [todayDecisions, todayRemoved, todayReported] = decisions('today', week.filter((e) => new Date(e.at).toISOString().slice(0, 10) === today));
+  const [weekDecisions, weekRemoved, weekReported] = decisions('in 7 days', week);
   return info('AWB status', [
     `Mode: ${config.mode}`,
     ...(config.repost === undefined ? [] : repostStatus(config, config.repost, week)),
@@ -78,7 +81,7 @@ export async function status(): Promise<UiResponse> {
     `Errors in a row: ${streak ?? 0}`,
     `Last error: ${lastError ?? 'none'}`,
     `p95 time from submit to action, quick rules, 7 days: ${seconds(latency, 'no action')}`,
-    todayDecisions!, weekDecisions!, todayRules!, weekRules!,
+    todayDecisions!, weekDecisions!, todayRemoved!, weekRemoved!, todayReported!, weekReported!,
   ]);
 }
 
