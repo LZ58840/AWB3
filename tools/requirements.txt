@@ -11,7 +11,7 @@ packaging==26.4
 pluggy==1.7.0
 praw==8.0.3
 prawcore==4.0.0
-Pygments==2.21.0
+Pygments==2.21.1
 pytest==9.2.0
 PyYAML==6.0.5
 requests==2.34.2
