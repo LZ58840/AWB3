@@ -162,8 +162,6 @@ export interface ItemState {
   commentId?: string;
   distinguished?: boolean;
   locked?: boolean;
-  /** A report removes its own comment, and then reports the post. */
-  commentRemoved?: boolean;
   reported?: boolean;
   /** `rp:` only: the fetches that failed (3 end the check, plan 5.3). */
   fetchErrors?: number;

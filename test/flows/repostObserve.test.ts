@@ -46,7 +46,7 @@ test('AWB: explain shows the repost numbers: the images checked, and for each ma
     'First repost mode: enforce',
     'Created: 2026-12-08 10:02:00 UTC',
     'new: none; 1 lease, 0 kills, 0 errors, 0 media waits',
-    'rp: report; rules repost; 1 lease, 0 kills, 0 errors, 0 fetch errors; comment, distinguish, comment removal and report done',
+    'rp: report; rules repost; 1 lease, 0 kills, 0 errors, 0 fetch errors; report done',
     'Repost: done; 1 image checked',
     `Repost match for image #1: post ${first.id}, image #1; gate distance 0 (identity); NCC 1.00; changed tiles 0; largest block 0; similarity 100.00%`,
   ]);

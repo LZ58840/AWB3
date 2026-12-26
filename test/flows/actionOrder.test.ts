@@ -6,7 +6,7 @@ import { A4 } from '../core/appendix';
 import type { Sim } from '../sim/sim';
 import type { Post } from '../sim/world';
 import { deferred, recordOf, REMOVAL, test, type Fx } from './helpers';
-import { queued, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
+import { queued, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 type Installation = ReturnType<typeof repostSim>['inst'];
 const types = (calls: { type: string }[]) => calls.map(({ type }) => type);
@@ -45,9 +45,9 @@ async function killedRemoval(fx: Fx, kind: 'new' | 'src', call: 'comment' | 'dis
   return { sim, inst, post };
 }
 
-/** A report of the `rp:` flow that was killed in its comment call: the comment is on the post, and the app does not know it. */
-async function killedReport(fx: Fx) {
-  const { sim, inst } = repostSim(fx);
+/** A removal of the `rp:` flow that was killed in its comment call: the comment is on the post, and the app does not know it. */
+async function killedRepostRemoval(fx: Fx) {
+  const { sim, inst } = repostSim(fx, { repostReportOnly: false });
   const first = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
@@ -130,8 +130,8 @@ test('a removal of new: that began and stops for an approval queues no rp: item'
   expect(await queued()).toEqual([]);
 });
 
-test('rp: a report that is killed in the comment call, then a mod removes the post: the retry stops before it looks for the comment', async (fx) => {
-  const { sim, again } = await killedReport(fx);
+test('rp: a removal that is killed in the comment call, then a mod removes the post: the retry stops before it looks for the comment', async (fx) => {
+  const { sim, again } = await killedRepostRemoval(fx);
   await sim.modRemove(again.id);
   const search = vi.spyOn(reddit, 'getComments');
   await sim.advance('3m');
@@ -140,11 +140,11 @@ test('rp: a report that is killed in the comment call, then a mod removes the po
   expect(types(sim.actions(again.id))).toEqual(['comment']);
 });
 
-test('rp: a report that is killed in the comment call, then the repost check goes off: the retry finds the comment first, and finishes the report', async (fx) => {
-  const { sim, inst, again, text } = await killedReport(fx);
+test('rp: a removal that is killed in the comment call, then the repost check goes off: the retry finds the comment first, and finishes the removal', async (fx) => {
+  const { sim, inst, again, text } = await killedRepostRemoval(fx);
   inst.set({ repostMode: 'off' });
   await sim.advance('3m');
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
+  expect(sim.actions(again.id)).toEqual(REMOVAL(text));
 });
 
 // ---- two reasons to stop: the first of the flow is written down (for `new:` see stopReason in test/core/evaluate.test.ts)

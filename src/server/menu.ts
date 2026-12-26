@@ -84,7 +84,7 @@ export async function status(): Promise<UiResponse> {
 
 function itemLine(kind: string, s: ItemState): string {
   const decision = [s.action, s.rules?.length ? `rules ${s.rules.join(', ')}` : undefined].filter(Boolean).join('; ');
-  const steps = [s.commentId && 'comment', s.distinguished && 'distinguish', s.locked && 'lock', s.commentRemoved && 'comment removal', s.reported && 'report', s.removed && 'removal'].filter((step) => typeof step === 'string');
+  const steps = [s.commentId && 'comment', s.distinguished && 'distinguish', s.locked && 'lock', s.reported && 'report', s.removed && 'removal'].filter((step) => typeof step === 'string');
   const waits = kind === 'rp' ? plural(s.fetchErrors ?? 0, 'fetch error') : plural(s.mediaWaits, 'media wait');
   const counters = [plural(s.leases, 'lease'), plural(s.kills, 'kill'), plural(s.errors, 'error'), waits].join(', ');
   return `${kind}: ${[decision, counters, steps.length > 0 ? `${list(steps)} done` : '', s.error ? `error: ${s.error}` : ''].filter(Boolean).join('; ')}`;

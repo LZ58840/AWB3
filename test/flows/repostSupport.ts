@@ -1,4 +1,4 @@
-// Shared parts of the repost flow tests (plan 7.4, 3.1): a fake image host, fixture images, and the comment of a repost.
+// Shared parts of the repost flow tests (plan 7.4, 3.1): a fake image host, fixture images, and the report and the comment of a repost.
 import { redis } from '@devvit/web/server';
 import { expect } from 'vitest';
 import { app } from '../../src/server/app';
@@ -43,12 +43,9 @@ export async function hashOf(sim: Sim): Promise<Record<string, string>> {
 
 export const queued = async () => (await redis.zRange('due', 0, -1, { by: 'rank' })).map(({ member }) => member);
 
-/** The calls of a report (plan R9): the comment, its sticky, the removal of the comment, the report. */
-export const REPORT = (text: string) => [
-  { type: 'comment', commentId: expect.any(String), text },
-  { type: 'distinguish', commentId: expect.any(String), sticky: true },
-  { type: 'removeComment', commentId: expect.any(String), spam: false },
-  { type: 'report', reason: 'Submission flagged for manual review (see comment)' },
+/** The one call of a repost report (3.1, S1): the reason names the best match and counts the other images that match. */
+export const REPORT = (matched: Post, percent = 100, more = 0) => [
+  { type: 'report', reason: `Possible repost of https://redd.it/${matched.id.slice(3)} (${percent}% similar${more > 0 ? `, ${more} more` : ''})` },
 ];
 
 /**
