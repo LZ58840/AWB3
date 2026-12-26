@@ -1,6 +1,6 @@
 // Plan 5.4 `rp:` and 7.4 "3.1 repost": the repost flow through the simulator, with real image bytes from the fake image host. A first post is
 // stored; a later post that looks like it is reported (report only, the default), or removed (report only off, a match at the removal limit).
-import { reddit } from '@devvit/web/server';
+import { reddit, redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { decodeGray } from '../../src/core/image/decode';
 import { encodeSignature, encodeThumbnail, prepare, rendition, signature, thumbnail } from '../../src/core/image/features';
@@ -27,7 +27,7 @@ test('an image post gets an `rp:` item when repostMode is on and none when it is
   expect(await queued()).toEqual([]);
 });
 
-test('the first image post is stored: the list of its keys, its hash until the end of its week plus the months, its thumbnail for 30 days', async (fx) => {
+test('the first image post is stored: the list of its keys, its hash and its thumbnail, all until the end of its week plus the months', async (fx) => {
   const { sim } = repostSim(fx);
   const post = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
@@ -37,7 +37,7 @@ test('the first image post is stored: the list of its keys, its hash until the e
   expect(keys[`sigidx:${post.id}`]).toMatchObject({ text: '2026-50:1', expiresAt: END });
   expect(JSON.parse(keys['sig:2026-50']!.text)).toEqual({ [`${post.id}:1`]: `${T0}:${encodeSignature(signature(gray))}` });
   expect(keys['sig:2026-50']!.expiresAt).toBe(END);
-  expect(keys[`th:${post.id}:1`]).toMatchObject({ text: encodeThumbnail(thumbnail(gray)), expiresAt: T0 + 30 * DAY });
+  expect(keys[`th:${post.id}:1`]).toMatchObject({ text: encodeThumbnail(thumbnail(gray)), expiresAt: END });
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', firstRepostMode: 'enforce', repost: { status: 'done', next: 1, matches: [] } });
 });
 
@@ -504,13 +504,13 @@ test('a crosspost is stored with the images of its parent', async (fx) => {
 
 // ---- retention
 
-test('the keys of an old post end with its week: a post that is checked 150 days late has the same end, and no thumbnail', async (fx) => {
+test('the keys of an old post end with its week: a post that is checked 150 days late has the same end, also for its thumbnail', async (fx) => {
   const { sim } = repostSim(fx);
   const post = await sim.submit({ images: [VALLEY] });
   vi.setSystemTime(T0 + 150 * DAY);
   await sim.runJob('tick');
   const keys = Object.fromEntries((await indexKeys(sim)).map((entry) => [entry.key, entry.expiresAt]));
-  expect(keys).toEqual({ 'sig:2026-50': END, [`sigidx:${post.id}`]: END }); // no thumbnail: the post is over 30 days old
+  expect(keys).toEqual({ 'sig:2026-50': END, [`sigidx:${post.id}`]: END, [`th:${post.id}:1`]: END });
 });
 
 test('a post that is checked after the end of its keys writes none of them', async (fx) => {
@@ -522,11 +522,21 @@ test('a post that is checked after the end of its keys writes none of them', asy
   expect(await recordOf(sim, post.id)).toMatchObject({ repost: { status: 'done', next: 1 } });
 });
 
-test('a candidate that is over 30 days old has no thumbnail: the check skips it and the audit says so', async (fx) => {
+test('a copy of a 40-day-old post is reported: the thumbnail lives as long as the hash', async (fx) => {
   const { sim } = repostSim(fx);
-  await sim.submit({ images: [VALLEY] });
+  const first = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
-  vi.setSystemTime(T0 + 31 * DAY);
+  vi.setSystemTime(T0 + 40 * DAY);
+  const again = await sim.submit({ images: [VALLEY_AGAIN] });
+  await sim.advance('2m');
+  expect(sim.actions(again.id)).toEqual(REPORT(first));
+});
+
+test('a candidate whose thumbnail is missing is skipped, and the audit says so', async (fx) => {
+  const { sim } = repostSim(fx);
+  const first = await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  await redis.del(`th:${first.id}:1`);
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
   await sim.advance('2m');
   expect(sim.actions(again.id)).toEqual([]);

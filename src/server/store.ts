@@ -278,7 +278,6 @@ export async function recentAudit(now: number, days: number): Promise<AuditRecor
 // ---- The repost index (plan 5.5, 3.1): one hash field for each image, the list of what a post holds, the thumbnails, and the tombstones.
 const secondsUntil = (at: number): number => Math.ceil((at - Date.now()) / 1000);
 const expiresIn = (seconds: number) => ({ expiration: new Date(Date.now() + seconds * 1000) });
-const THUMBNAIL_MS = 30 * DAY;
 
 export interface StoredSignature {
   /** `postId:n`, the field of the hash and the end of the key of the thumbnail. */
@@ -307,8 +306,8 @@ async function putField(key: string, field: string, value: string, seconds: numb
 
 /**
  * Plan 5.4 step 5, in this order: the list of what the post holds, the hash of the image, its thumbnail; then, when its author deleted the post
- * meanwhile (the tombstone `user`), all of it goes again. A removal leaves the data (D10). `last` is the highest gallery position of the post. A key
- * whose end has passed is not written: the hash of a post that is checked late has the end that its week gives, and a post of over 30 days has no thumbnail.
+ * meanwhile (the tombstone `user`), all of it goes again. A removal leaves the data (D10). `last` is the highest gallery position of the post. All three
+ * have the end that the week of the post gives, also when the post is checked late; after that end nothing is written.
  */
 export async function putSignature(post: { id: string; createdAt: number }, image: { n: number; last: number; sig: Signature; thumbnail: Gray }, months: number): Promise<void> {
   const week = weekKey(post.createdAt);
@@ -316,9 +315,8 @@ export async function putSignature(post: { id: string; createdAt: number }, imag
   if (seconds > 0) {
     await redis.set(`sigidx:${post.id}`, `${week}:${image.last}`, expiresIn(seconds));
     await putField(`sig:${week}`, `${post.id}:${image.n}`, `${post.createdAt}:${encodeSignature(image.sig)}`, seconds);
+    await redis.set(`th:${post.id}:${image.n}`, encodeThumbnail(image.thumbnail), expiresIn(seconds));
   }
-  const thumbnailSeconds = secondsUntil(post.createdAt + THUMBNAIL_MS);
-  if (thumbnailSeconds > 0) await redis.set(`th:${post.id}:${image.n}`, encodeThumbnail(image.thumbnail), expiresIn(thumbnailSeconds));
   if ((await redis.get(`gone:${post.id}`)) === 'user') await dropSignatures(post.id);
 }
 
@@ -362,22 +360,22 @@ export async function findSignatures(from: number, to: number): Promise<StoredSi
 }
 
 /**
- * Plan 5.5, last paragraph: a new `repostMonths` gives the hash key of each week of the old and the new window, and the lists of the posts of the
- * week, the end that the new months give. A week whose end has passed is outside the new window: it goes, with the lists of its posts. The thumbnails
- * keep their own end (30 days).
+ * Plan 5.5, last paragraph: a new `repostMonths` gives the hash key of each week of the old and the new window, and the lists and thumbnails of the posts
+ * of the week, the end that the new months give. A week whose end has passed is outside the new window: it goes, with the lists and thumbnails of its posts.
  */
 export async function retimeIndex(oldMonths: number, newMonths: number): Promise<void> {
   const now = Date.now();
   for (const start of weekStarts(addMonths(now, -Math.max(oldMonths, newMonths)), now)) {
     const key = `sig:${weekKey(start)}`;
-    const posts = [...new Set((await redis.hKeys(key)).map((field) => field.slice(0, field.lastIndexOf(':'))))];
+    const fields = await redis.hKeys(key); // `postId:n`, also the end of the key of the thumbnail
+    const others = [...new Set(fields.map((field) => `sigidx:${field.slice(0, field.lastIndexOf(':'))}`)), ...fields.map((field) => `th:${field}`)];
     const seconds = secondsUntil(indexExpiry(start, newMonths));
-    if (seconds <= 0) await redis.del(key, ...posts.map((post) => `sigidx:${post}`));
-    else await Promise.all([redis.expire(key, seconds), ...posts.map((post) => redis.expire(`sigidx:${post}`, seconds))]);
+    if (seconds <= 0) await redis.del(key, ...others);
+    else await Promise.all([key, ...others].map((k) => redis.expire(k, seconds)));
   }
 }
 
-/** The thumbnails of `ids` (`postId:n`) in one read; undefined for one that is not there (it has ended, or the post is over 30 days old). */
+/** The thumbnails of `ids` (`postId:n`) in one read; undefined for one that is not there (it has ended, or its post is deleted). */
 export async function readThumbnails(ids: string[]): Promise<(Gray | undefined)[]> {
   if (ids.length === 0) return [];
   return (await redis.mGet(ids.map((id) => `th:${id}`))).map((text) => (text ? decodeThumbnail(text) : undefined));
