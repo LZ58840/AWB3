@@ -17,14 +17,14 @@
     "lint": "oxlint && vitest run test/lint"
   },
   "devDependencies": {
-    "@devvit/protos": "0.15.8",
-    "@devvit/redis": "0.15.8",
-    "@devvit/settings": "0.15.8",
-    "@devvit/shared-types": "0.15.8",
-    "@devvit/test": "0.15.8",
+    "@devvit/protos": "0.15.9",
+    "@devvit/redis": "0.15.9",
+    "@devvit/settings": "0.15.9",
+    "@devvit/shared-types": "0.15.9",
+    "@devvit/test": "0.15.9",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
-    "devvit": "0.15.8",
+    "devvit": "0.15.9",
     "esbuild": "0.28.2",
     "fast-check": "5.0.1",
     "ioredis-mock": "8.13.1",
@@ -36,7 +36,7 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
-    "@devvit/web": "0.15.8",
+    "@devvit/web": "0.15.9",
     "fast-png": "8.0.0",
     "fflate": "0.8.4",
     "hono": "4.13.27",
