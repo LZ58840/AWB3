@@ -85,7 +85,7 @@ export async function report({ item, cfg, rec, state, startedAt, save }: Run, po
   // shortcut: a kill between the call and its marker repeats the call; a second report is safer than none, so there is no guard for it.
   const errors = (await reddit.report(post, { reason })).json?.errors ?? [];
   // The client does not throw for these. No refusal is known, so there is no retry.
-  if (errors.length > 0) logLine(startedAt, { evt: 'report-errors', postId: item.postId, kind: item.kind, mode: modeOf(cfg, rec, item.kind), reason: errors.join('; ') });
+  if (errors.length > 0) logLine(startedAt, { evt: 'report-errors', postId: item.postId, kind: item.kind, mode: modeOf(cfg, rec, item.kind), reason: reasonOf(errors.join('; ')) });
   state.reported = true;
   await save();
 }

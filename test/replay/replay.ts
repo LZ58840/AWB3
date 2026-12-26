@@ -192,7 +192,7 @@ export async function replay(fx: Fx, corpus: Corpus, settings: Settings): Promis
     const sent = sim.actions(worldId.get(post.id)!).find((call) => call.type === 'comment') as { text: string } | undefined;
     const awb = sent && named(sent.text);
     const legacy = post.legacy.action === 'none' ? undefined : (post.legacy.comment ?? undefined);
-    // 3.0 has no repost: the repost item of a legacy comment is not compared, the other items are.
+    // The repost item of a legacy comment is not compared, the other items are.
     const legacyAll = items(legacy);
     const legacyItems = legacyAll.filter(({ rule }) => rule !== 'repost');
     const repost = legacyAll.length > legacyItems.length ? ['repost'] : [];

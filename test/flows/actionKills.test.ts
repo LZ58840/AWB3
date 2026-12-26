@@ -4,7 +4,7 @@ import { reddit } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import type { Sim } from '../sim/sim';
 import type { Post } from '../sim/world';
-import { deferred, recordOf, test, type Fx } from './helpers';
+import { deferred, infoText, recordOf, test, type Fx } from './helpers';
 import { repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 /** The requests of the app, as `method {JSON of the request}`. */
@@ -139,7 +139,52 @@ test('a repost removal that is done, a kill before its audit entry, then a mod a
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'rp', evt: 'repost', action: 'remove' }));
 });
 
+for (const [settings, expected] of [[{}, 'report'], [{ repostReportOnly: false }, 'remove']] as const) {
+  test(`a repost ${expected} whose audit entry fails once with an error: the retry writes it, and makes no call again`, async (fx) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { sim } = repostSim(fx, settings);
+    await sim.submit({ images: [VALLEY] });
+    await sim.advance('2m');
+    const post = await sim.submit({ images: [VALLEY_AGAIN] });
+    const outage = replace(fx, 'audit entry', () => Promise.reject(new Error('Redis timed out')));
+    await sim.runJob('tick');
+    outage();
+    expect(types(sim, post)).toEqual(STEPS[expected]);
+    await sim.advance('2m');
+    expect(types(sim, post)).toEqual(STEPS[expected]);
+    expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, evt: 'repost', action: expected, similarity: 100 }));
+    expect((await recordOf(sim, post.id))?.repost?.status).toBe('done');
+  });
+}
+
+test('a repost removal whose comment call failed, then the repost check goes off: "AWB: explain" shows no removal', async (fx) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { sim, inst } = repostSim(fx, { repostReportOnly: false });
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  const post = await sim.submit({ images: [VALLEY_AGAIN] });
+  const outage = replace(fx, 'comment', () => Promise.reject(new Error('HTTP 500')));
+  await sim.runJob('tick');
+  outage();
+  inst.set({ repostMode: 'off' });
+  await sim.advance('2m');
+  expect(types(sim, post)).toEqual([]);
+  expect((await recordOf(sim, post.id))?.repost?.status).toBe('skipped:repost-off');
+  expect(infoText(await sim.menu('AWB: explain', { postId: post.id }))).not.toContain('rp: remove');
+});
+
 // ---- the last try of an item that is given up after 3 kills
+
+test('3 kills after the comment of a repost removal: the last try removes the post, and the audit has it as a repost', async (fx) => {
+  const { sim } = repostSim(fx, { repostReportOnly: false });
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  const post = await sim.submit({ images: [VALLEY_AGAIN] });
+  for (let kill = 0; kill < 3; kill++) await killedTick(fx, sim, 'distinguish');
+  await sim.runJob('tick');
+  expect(types(sim, post)).toEqual(['comment', 'remove']);
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'rp', evt: 'repost', rules: ['repost'], action: 'remove' }));
+});
 
 for (const [name, change] of [
   ['approved', (sim, { id }) => sim.approve(id)],

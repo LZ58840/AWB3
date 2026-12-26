@@ -99,7 +99,7 @@ What the numbers mean (at the settings of the row)
 // ---- constants of the plan ----
 
 const TOP = 50; // plan 5.4 step 4: the 50 nearest gate hits go to stage 2
-const REFETCH_TOP = 5; // plan 5.4: a candidate without a thumbnail (older than 30 days) is fetched again only when it is among the 5 nearest
+const REFETCH_TOP = 5; // plan 5.4: a candidate without a thumbnail (older than 30 days) is fetched again only when it is among the 5 nearest. Dropped on 2026-12-23: a thumbnail now lives as long as the hash
 const PER_SUBREDDIT_MIN = 30;
 
 // The install defaults (plan 5.6) come from the config, so that this tool and the app cannot differ.

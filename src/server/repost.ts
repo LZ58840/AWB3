@@ -138,11 +138,11 @@ async function search(run: Run, post: { id: string; createdAt: number }, image: 
 async function finish(run: Run, status: 'done' | 'indexed', action: NonNullable<ItemState['action']>, reason?: string): Promise<Outcome> {
   const { rec, state } = run;
   const { matches } = rec.repost!;
-  rec.repost!.status = status;
   state.action = action;
   state.rules = action === 'none' ? [] : ['repost'];
   const similarity = action !== 'none' && matches.length > 0 ? Math.max(...matches.map((m) => m.similarity)) : undefined;
   await record(run, { evt: 'repost', rules: state.rules, action, reason, similarity });
+  rec.repost!.status = status; // last: an item with a status is not run again, so an audit entry that failed would be lost
   return {};
 }
 
@@ -153,8 +153,8 @@ async function finish(run: Run, status: 'done' | 'indexed', action: NonNullable<
 async function finishBegun(run: Run, post: Post, removedByApp: boolean): Promise<Outcome> {
   // A mod approval wins over a removal that is not done yet, as in `finishRemoval` of `new:`.
   if (post.approved && !removedByApp) {
-    run.rec.repost!.status = 'done';
     await record(run, { evt: 'skip', reason: 'approved' });
+    run.rec.repost!.status = 'done';
     return {};
   }
   await remove(run, post, []);
@@ -165,8 +165,8 @@ async function finishBegun(run: Run, post: Post, removedByApp: boolean): Promise
  * Plan 5.4 steps 6 and 7. A match whose post is not alive any more is dropped for this check, and the next best match of its image takes its place
  * (D10: the hash of a removed post stays); the post of a match that its author deleted (or that is gone) goes to the delete flow, which mends a delete
  * that was missed (a removed post does not). The best of the matches that are left gets what the repost mode says: in dry-run the audit only, in enforce
- * a removal (report only off and a similarity at the removal limit) or a report. A removal is kept before its first call, so that a retry goes on with
- * it whatever the settings are then. A report is not: until it is made nothing is on the post, so a retry decides again.
+ * a removal (report only off and a similarity at the removal limit) or a report. Until the
+ * comment of a removal, or the report, is on Reddit, nothing is on the post, so a retry decides again.
  */
 async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, acts: boolean): Promise<Outcome> {
   const { cfg, rec, state } = run;
@@ -200,9 +200,7 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, a
       similarity: m.similarity,
     };
   });
-  state.rules = ['repost'];
-  state.action = 'remove';
-  await run.save(); // before the first call
+  state.rules = ['repost']; // `remove` saves it before its first call: the last try of an item that is given up writes it into the audit
   const failures: Failure[] = [{ rule: 'repost', months: repost.months, createdAt: post.createdAt.getTime(), matches }];
   await remove(run, post, failures);
   return finish(run, 'done', 'remove');

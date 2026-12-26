@@ -152,7 +152,7 @@ post("1sam017", "mia", 15600, "Desktop", "Mia", [(u["aaa017"], *small)], deleted
 # 18 the image is on another host: the legacy bot downloaded it and removed the post for its size (D7: AWB does not check it)
 post("1sam018", "nina", 16200, "Desktop", "Nina", [(u["ext001"], 1280, 720)], removed=1, banned=BOT,
      bot=comment(bad_resolution("horizontal", "1920x1080", [(1, u["ext001"], 1280, 720)])))
-# 19, 20 repost: removed (report_only false), and reported (report_only true: the bot removes its own comment). 3.0 has no repost: the replay leaves them out
+# 19, 20 repost: removed (report_only false), and reported (report_only true: the bot removes its own comment). The replay leaves them out
 post("1sam019", "olga", 16800, "Desktop", "Olga [1920x1080]", [(u["aaa019"], *big)], removed=1, banned=BOT, source_at=100,
      bot=comment(repost("1sam001", u["aaa001"], u["aaa019"])))
 post("1sam020", "pat", 17400, "Desktop", "Pat [1920x1080]", [(u["aaa020"], *big)], source_at=100, bot_removed=True,

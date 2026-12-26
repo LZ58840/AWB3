@@ -21,7 +21,7 @@ test('at a tie, the first image gives the link', () => {
   expect(repostReason([match(1, 't3_1first', 100), match(2, 't3_1second', 100)])).toBe('Possible repost of https://redd.it/1first (100% similar, 1 more)');
 });
 
-test('the similarity is rounded down: only an equal image is 100% similar', () => {
+test('the similarity is rounded down: 100% means that no part of the image changed', () => {
   expect(repostReason([match(1, 't3_1yed4jb', 98.4375)])).toContain('(98% similar)');
   expect(repostReason([match(1, 't3_1yed4jb', 99.99)])).toContain('(99% similar)');
 });

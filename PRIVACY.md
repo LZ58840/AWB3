@@ -59,7 +59,7 @@ This section applies to version 3.1 and later. The repost check must compare a n
 
 For a wide image, the app stores 18 more hashes. Each one describes a part of the image that a phone screen can show. The app also stores the image width and height, the creation time of the post, and a few flags.
 
-The moderators set how long the app keeps hashes. The setting is `repostMonths`. The range is 1 to 8 months. The default is 6 months. The time counts from the creation time of the post. The app adds a margin of up to 3 weeks.
+The moderators set how long the app keeps hashes. The setting is `repostMonths`. The range is 1 to 8 months. The default is 6 months. A new value also changes the time of the stored hashes and thumbnails. While the repost check is off, a new value waits. The time counts from the creation time of the post. The app adds a margin of up to 3 weeks.
 
 The app keeps hashes this long because the repost check must find the repost of an old image.
 
@@ -95,7 +95,7 @@ The app shares no data with anyone outside Reddit. It has no external server. It
 
 ## How the app deletes data
 
-**Posts that the author deletes (3.1 and later).** Reddit tells the app when a post is deleted. When the author deletes the post, the app deletes the hashes and the thumbnail of the post. This takes about one minute. If the app is busy, it can take longer. The app also counts a post of a deleted account as deleted: at any delete event of such a post, also a removal, it deletes the hashes and the thumbnail.
+**Posts that the author deletes (3.1 and later).** Reddit tells the app when a post is deleted. When the author deletes the post, the app deletes the hashes and the thumbnail of the post. This takes about one minute. If the app is busy, it can take longer. The app also counts a post of a deleted account as deleted: at any delete event of such a post, also a removal, it deletes the hashes and the thumbnail. If Reddit does not tell the app about a deletion, the data stays until it expires, or until the app finds the deleted post in a repost check.
 
 **Posts that are removed (3.1 and later).** When a moderator, an admin, or the app removes a post, the app keeps the hashes and the thumbnail until they expire. A moderator can approve the post again, and the app can then find a repost of it. While the post is removed, the app does not act on a match with it.
 
