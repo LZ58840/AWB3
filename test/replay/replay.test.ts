@@ -2,8 +2,8 @@
 // tools/capture_fixtures.py) is submitted to the simulator with the legacy settings of its subreddit (legacy-config-<name>.yaml);
 // the decision and the comment text must equal the legacy ones, except for the approved differences of plan section 6 that replay.ts
 // applies: D1 (image numbers), D2 and D11 (legacy has a rate-limit item that AWB does not have: it also counted later posts and posts that
-// it had removed itself), D7 (images on other hosts). The repost item of a legacy comment is not compared: 3.0 has no repost (D3, D12 to
-// D18 belong to 3.1); the other items of that comment are. D4 (a source removal up to 2 minutes late), D6 and D8 to D10 change nothing in
+// it had removed itself), D7 (images on other hosts). The repost item of a legacy comment is not compared (D3, D12 to
+// D18); the other items of that comment are. D4 (a source removal up to 2 minutes late), D6 and D8 to D10 change nothing in
 // a replay: the mode is enforce, the settings are valid, and no post is deleted before its first look.
 // With only the sample fixture present, the replay runs on the sample.
 import { expect, vi } from 'vitest';

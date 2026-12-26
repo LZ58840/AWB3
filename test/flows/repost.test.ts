@@ -91,16 +91,19 @@ test('a gallery with two matches is reported once: the reason names the best mat
   expect(sim.actions(again.id)).toEqual(REPORT(best, 100, 1));
 });
 
-test('a report that Reddit answers with errors is in the app log, because the client does not throw for them', async (fx) => {
+test('a report that Reddit answers with errors is in the app log, because the client does not throw for them; there is no second try', async (fx) => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   const { sim } = repostSim(fx);
   await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
-  vi.spyOn(reddit, 'report').mockResolvedValueOnce({ json: { errors: ['ALREADY_REPORTED'] } });
+  const report = vi.spyOn(reddit, 'report').mockResolvedValueOnce({ json: { errors: ['ALREADY_REPORTED'] } });
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
   await sim.advance('2m');
   const lines = log.mock.calls.map(([line]) => JSON.parse(String(line)) as object);
   expect(lines).toContainEqual(expect.objectContaining({ evt: 'report-errors', postId: again.id, kind: 'rp', reason: 'ALREADY_REPORTED' }));
+  await sim.advance('20m');
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(await recordOf(sim, again.id)).toMatchObject({ repost: { status: 'done' }, items: { rp: { reported: true, errors: 0 } } });
 });
 
 test('each image of a gallery has its own match: the comment of a removal names the new image and the old image of each', async (fx) => {

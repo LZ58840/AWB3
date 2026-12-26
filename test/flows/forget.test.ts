@@ -300,3 +300,11 @@ test('a tick during the settings read of the trigger cannot keep the data of an 
   expect((await indexKeys(sim)).map((k) => k.key)).toEqual([`gone:${post.id}`]);
   expect(await queued()).toEqual([]);
 });
+
+test('a removal does not replace the delete record of the author: a job that began before the delete cannot shorten it to one day', async (fx) => {
+  const { sim } = repostSim(fx);
+  await sim.runJob('tick');
+  await markGone('t3_x', 'user', 6);
+  await markGone('t3_x', 'removed', 6);
+  expect(await goneOf(sim, 't3_x')).toMatchObject({ text: 'user' });
+});

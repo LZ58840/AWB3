@@ -81,11 +81,11 @@ When **Report reposts only** is off, AWB3 removes a post that reaches the remova
 What to know before you turn it on:
 - AWB3 knows only the images that were posted while the check was in Dry run or Enforce. In the first months, it finds only the reposts of those images.
 - AWB3 checks one image each minute. A gallery of 20 images takes about 20 minutes.
-- AWB3 stores the images of a post that a moderator approved, or that has a `skip` flair, but does not report or remove that post.
+- AWB3 stores the hashes of a post that it does not check, but does not report or remove that post. Examples are an approved post, a post with a `skip` flair, and a post of an exempt author.
 - AWB3 does not use a match with a post that is removed or deleted now.
 - AWB3 reads the small image that Reddit makes for the first image of a post. For the other images of a gallery it reads the original. It skips an original over 16 megapixels or 20 MiB.
 
-How good it is, measured with image pairs from r/Animewallpaper at the default limits:
+How good it is, measured with image pairs from the two subreddits at the default limits:
 - It found 21 of 24 real reposts.
 - It flagged 3 of 98 pairs that are not reposts.
 - It flagged none of 33,024 pairs of unrelated images. This does not prove that it never happens. Up to about 1.6% of posts is still possible in a collection of that size (183 images), and the live collection is about 6 times larger.
@@ -155,7 +155,7 @@ Each post has one mode for the rules, and one for the repost check. Each is the 
 
 ## Menu Items
 Only moderators see these items.
-- `AWB: status` (subreddit menu) - the mode, the time of the last tick, the queue, the errors in a row, and the last error. The p95 time from submit to action (95% of the actions took this time or less). The decisions of today and of the last 7 days (remove, would remove, report, would report, no action), the rules of the removals, and the rules of the reports. When the repost check is on in the settings: its mode, its limits, and its results and image problems of the last 7 days.
+- `AWB: status` (subreddit menu) - the mode, the time of the last tick, the queue, the errors in a row, and the last error. The p95 time from submit to action (95% of the actions took this time or less). The decisions of today and of the last 7 days (remove, would remove, report, would report, no action), the rules of the removals, and the rules of the reports. These lines do not count the repost check. It has its own lines when it is on in the settings: its mode, its limits, and its results and image problems of the last 7 days.
 - `AWB: explain` (post menu) - the status of the post, its first mode, and its creation time. For each check: the action, the rules, the counters, and the steps done. For the repost check: each match with its numbers. If AWB3 has no record of the post, it says so.
 - `AWB: shadow report` (subreddit menu) - a form asks for 1 to 7 days (default 7). The report compares AWB3 with the legacy bot: posts compared, agreement, removals that only one bot made, agreement for each rule, and the p95 time.
 

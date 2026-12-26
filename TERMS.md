@@ -30,7 +30,7 @@ Moderators choose a mode for the app:
 
 | Mode | What the app does |
 |---|---|
-| Off | The app does nothing. |
+| Off | The app does not check or act on posts. It still deletes the image data of a post that its author deletes. |
 | Dry run | The app records what it would do. It does not comment on, lock, remove, or report posts. |
 | Enforce | The app acts on posts. |
 

@@ -385,4 +385,5 @@ export async function readThumbnails(ids: string[]): Promise<(Gray | undefined)[
 export type Gone = 'user' | 'removed';
 export const goneKind = (postId: string): Promise<string | undefined> => redis.get(`gone:${postId}`);
 export const markGone = (postId: string, kind: Gone, months: number): Promise<string> =>
-  redis.set(`gone:${postId}`, kind, { expiration: new Date(kind === 'user' ? addMonths(Date.now(), months + 1) : Date.now() + DAY) });
+  // `nx`: a removal never replaces the record of the author, which can come while the item of the removal runs.
+  redis.set(`gone:${postId}`, kind, { nx: kind === 'removed', expiration: new Date(kind === 'user' ? addMonths(Date.now(), months + 1) : Date.now() + DAY) });
