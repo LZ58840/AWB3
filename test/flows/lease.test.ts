@@ -64,7 +64,7 @@ test('two ticks that read the same item: the one that leases first does the work
   holdB.release();
   await b;
   expect(sim.actions(post.id)).toEqual(removal); // 1 comment, 1 distinguish, 1 lock, 1 removal
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('a tick that ends after its lock ran out does not delete the lock of the tick that took over', async (fx) => {
@@ -84,7 +84,7 @@ test('a lease whose EXEC aborts (another client changed the queue) is not taken:
   abortExec(fx, 0, 1);
   await sim.runJob('tick');
   expect(sim.actions(post.id)).toEqual(removal);
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('a release whose EXEC aborts is tried again: the finished item leaves the queue', async (fx) => {
@@ -117,13 +117,13 @@ test('a transaction that does not run is ended: when a read fails between WATCH 
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const sim = createSim(app, fx);
   sim.install(SUB, rule);
-  await sim.submit({ images: [small] });
+  const post = await sim.submit({ images: [small] });
   const discard = vi.spyOn(fx.mocks.redis.plugin, 'Discard');
   vi.spyOn(redis, 'zScore').mockRejectedValueOnce(new Error('Redis timed out'));
   await sim.runJob('tick'); // the tick goes on: the lease failed, the item comes back
   expect(discard).toHaveBeenCalledTimes(1);
   await sim.advance('1m');
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('a source check decides once: when its release fails and the lease runs out, the second run adds no decision', async (fx) => {
@@ -135,7 +135,7 @@ test('a source check decides once: when its release fails and the lease runs out
   abortExec(fx, 1, 5); // the lease runs; all 5 tries of the release abort
   await sim.runJob('tick');
   expect(sim.actions(post.id)).toEqual(REMOVAL(A4));
-  expect(await queued()).toEqual([`src:${post.id}`]);
+  expect(await queued()).toEqual([`del:${post.id}`, `src:${post.id}`]); // the removal queued the delete flow
   await sim.advance('3m'); // the lease of 2 minutes runs out
   expect(await queued()).toEqual([]);
   const decisions = (await sim.audit()).filter((entry) => (entry as { kind: string; evt: string }).kind === 'src' && (entry as { evt: string }).evt === 'decision');

@@ -1,33 +1,14 @@
 // Plan 9, 5.5 and 7.4 (3.1): what the mods and the operator see of the repost check. "AWB: explain" shows the numbers of a match; "AWB: status" shows
 // the repost mode, the limits and the fetch problems; each `rp:` and `del:` item writes one log line; every key of the repost index has its TTL and no
-// value holds a title, a body or a URL; the 3.1 manifest of the tests is a valid Devvit manifest.
-import { parseAppConfigJson } from '@devvit/shared-types/schemas/config-file.v1.js';
+// value holds a title, a body or a URL.
 import { redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
-import devvit from '../../devvit.json';
-import { manifest31, REPOST_HTTP, REPOST_SETTINGS, REPOST_TRIGGERS } from '../sim/manifest31';
-import { createSim, type Sim } from '../sim/sim';
-import { app } from '../../src/server/app';
+import type { Sim } from '../sim/sim';
 import { infoText, recordOf, SUB, test } from './helpers';
 import { image, queued, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
-test('the 3.1 manifest (devvit.json and the additions of the tests) is valid for the Devvit schema, and the app serves each endpoint of it', async (fx) => {
-  const config = parseAppConfigJson(
-    {
-      ...devvit,
-      permissions: { ...devvit.permissions, http: REPOST_HTTP },
-      triggers: { ...devvit.triggers, ...REPOST_TRIGGERS },
-      settings: { ...devvit.settings, subreddit: { ...devvit.settings.subreddit, ...REPOST_SETTINGS } },
-    } as never,
-    false,
-  );
-  expect(config.permissions.http).toEqual({ enable: true, domains: ['i.redd.it', 'preview.redd.it'] });
-  // The tests of the repost flows use a copy of devvit.json: the root manifest, which 3.0.3 publishes, has none of the 3.1 additions.
-  expect(Object.keys(devvit.triggers)).toEqual(['onPostSubmit', 'onPostFlairUpdate']);
-  expect(Object.keys(devvit.settings.subreddit)).not.toContain('repostMode');
-  const sim = createSim(app, fx, { manifest: manifest31 });
-  sim.install(SUB, { repostMode: 'dry-run' });
-  expect(sim.unrouted()).toEqual([]);
+test('the settings page rejects a repost number that is out of its range', async (fx) => {
+  const { sim } = repostSim(fx);
   expect(await sim.validate('repostMonths', 9)).toEqual({ success: false, error: 'Write a whole number from 1 to 8.' });
   expect(await sim.validate('repostReportAt', 80)).toEqual({ success: false, error: 'Write a number from 85 to 100.' });
   expect(await sim.validate('repostMonths', 6)).toEqual({ success: true });

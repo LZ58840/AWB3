@@ -5,7 +5,6 @@ import { app } from '../../src/server/app';
 import { A5 } from '../core/appendix';
 import { fixture } from '../image/helpers';
 import { createCdn } from '../sim/cdn';
-import { manifest31 } from '../sim/manifest31';
 import { createSim, type Sim } from '../sim/sim';
 import type { Post } from '../sim/world';
 import { SUB, type Fx } from './helpers';
@@ -19,9 +18,9 @@ export const VALLEY_AGAIN = image('edit-recompress.jpg');
 /** A world with the fake image host and one installation in enforce mode, with the repost check in enforce mode (report only, the default). */
 export function repostSim(fx: Fx, settings: Record<string, string | number | boolean> = {}) {
   const cdn = createCdn();
-  const sim = createSim(app, fx, { cdn, manifest: manifest31 }); // the repost settings and the delete trigger are not in devvit.json yet
+  const sim = createSim(app, fx, { cdn });
   const inst = sim.install(SUB, { mode: 'enforce', repostMode: 'enforce', ...settings });
-  expect(sim.unrouted(), 'the app serves each endpoint of the 3.1 manifest').toEqual([]);
+  expect(sim.unrouted(), 'the app serves each endpoint of devvit.json').toEqual([]);
   return { sim, cdn, inst };
 }
 

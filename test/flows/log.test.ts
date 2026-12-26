@@ -31,11 +31,12 @@ test('each decision, skip and media timeout writes one line with the fields of s
   const dry = await sim.submit({ images: [small] });
   await sim.advance('61m');
   const base = { sub: SUB, ms: 0 };
-  // Exactly these lines, in this order: one for each decision and each skip, none for anything else.
+  // Exactly these lines, in this order: one for each decision, each skip and each delete flow, none for anything else.
   expect(lines(log)).toEqual([
     { ...base, evt: 'decision', postId: removed.id, kind: 'new', mode: 'enforce', rules: ['resolutionBad'], action: 'remove' },
     { ...base, evt: 'decision', postId: passed.id, kind: 'new', mode: 'enforce', rules: [], action: 'none' },
     { ...base, evt: 'skip', postId: approved.id, kind: 'new', mode: 'enforce', rules: [], action: 'none', reason: 'approved' },
+    { ...base, evt: 'signatures-kept', postId: removed.id, kind: 'del', mode: 'enforce', rules: [], action: 'none', reason: 'removed' }, // the removal ran the delete flow
     { ...base, evt: 'decision', postId: dry.id, kind: 'new', mode: 'dry-run', rules: ['resolutionBad'], action: 'would-remove' },
     // the mode was changed to dry-run before the deadline: the effective mode of the source item is the lower one
     { ...base, evt: 'decision', postId: passed.id, kind: 'src', mode: 'dry-run', rules: ['sourceComment'], action: 'would-remove' },

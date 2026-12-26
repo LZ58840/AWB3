@@ -121,6 +121,7 @@ test('AWB: explain shows the decision and the counters of one post', async (fx) 
     'First mode: enforce',
     'Created: 2026-12-08 10:00:00 UTC',
     'new: remove; rules resolutionBad; 1 lease, 0 kills, 0 errors, 0 media waits; comment, distinguish, lock and removal done',
+    'del: 1 lease, 0 kills, 0 errors, 0 media waits', // its removal ran the delete flow
   ]);
   expect(infoText(await sim.menu('AWB: explain', { postId: skipped.id }))).toContain('Status: skipped:approved');
 });

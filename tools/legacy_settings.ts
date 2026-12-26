@@ -79,7 +79,7 @@ export function convert(source: string): { settings: Settings; warnings: string[
     return value;
   };
 
-  // `mode` is dry-run: the cut-over starts there. The 3.0 manifest has no repost settings: 3.0 has no repost check.
+  // `mode` is dry-run: the cut-over starts there. The repost settings keep their defaults (check Off): the legacy values do not map.
   const settings: Settings = { ...DEFAULTS, mode: 'dry-run' };
 
   const authors = page.except_authors ?? [];
@@ -124,13 +124,13 @@ export function convert(source: string): { settings: Settings; warnings: string[
   const repostOn = flag('RepostAny.enabled', repost.enabled);
   const reportOnly = 'report_only' in repost ? flag('RepostAny.report_only', repost.report_only) : true;
   if (repostOn) {
-    warn('RepostAny: not mapped in 3.0. AWB3 does not check reposts. Keep the legacy bot on repost checks until cut-over 2 (plan D13).');
+    warn('RepostAny: not mapped, and the repost check stays Off. A mod turns it on by hand: first Dry run, then Enforce.');
     if (!reportOnly) {
-      warn('RepostAny.report_only is false, so legacy removes reposts. AWB3 3.1 reports reposts first, and removes them only after its shadow (plan OD4, D14, D18).');
+      warn('RepostAny.report_only is false, so legacy removes reposts. AWB3 reports reposts first, and removes them only when a mod turns off repostReportOnly (plan OD4, D14, D18).');
     }
     if (repost.similarity_pct != null) {
       warn(
-        `RepostAny.similarity_pct (${text(repost.similarity_pct)}) is a limit on the legacy SIFT score. It does not map to the similarity percent of AWB3 3.1 (plan D16).` +
+        `RepostAny.similarity_pct (${text(repost.similarity_pct)}) is a limit on the legacy SIFT score. It does not map to the similarity percent of AWB3 (plan D16).` +
           // The legacy test is `sigmoid(...) > similarity_pct` (acr_worker/__init__.py), and the sigmoid never goes above 1.
           (Number(repost.similarity_pct) >= 1 ? ' Legacy needs a score above this limit, and the score is never above 1, so legacy finds no repost with it.' : ''),
       );
