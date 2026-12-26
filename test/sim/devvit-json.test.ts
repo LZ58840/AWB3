@@ -1,4 +1,5 @@
 // devvit.json is the contract between Devvit and the app: the simulator reads its routes, crons, menus and settings.
+import { readFileSync } from 'node:fs';
 import { parseAppConfigJson } from '@devvit/shared-types/schemas/config-file.v1.js';
 import { expect, test, vi } from 'vitest';
 import devvit from '../../devvit.json';
@@ -75,4 +76,11 @@ test('plan defaults: everything off, rate limit 24 h and 4 posts, source 1 h, a 
     rateLimit: false, rateLimitHours: 24, rateLimitPosts: 4, rateLimitCountDeleted: false, sourceComment: false, sourceHours: 1,
     repostMode: 'off', repostReportOnly: true, repostMonths: 6, repostReportAt: 94, repostRemoveAt: 98, repostGate: 22, repostNcc: 0.8, repostMinTiles: 85,
   });
+});
+
+test('the documents follow the app: PRIVACY has no 30-day thumbnail, and README has the key of every setting', () => {
+  const read = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+  expect(read('PRIVACY.md')).not.toMatch(/30 days from the creation time of the post/);
+  const readme = read('README.md');
+  expect(Object.keys(settings).filter((key) => !readme.includes(`(\`${key}\`)`))).toEqual([]);
 });

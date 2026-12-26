@@ -1,6 +1,6 @@
 # AWB3 Terms of Use
 
-Last updated: 2026-11-07
+Last updated: 2026-12-26
 
 ## What AWB3 is
 
@@ -42,6 +42,8 @@ When the app acts on a post that breaks a rule, it does these things:
 - It removes the post.
 
 For a repost, the app reports the post to the moderators by default. It does not remove the post. Moderators can turn on removal for matches above a limit that they set.
+
+The app can also report a post that a person must check. It then leaves the post up and writes no comment.
 
 The app sends alerts to the moderators by modmail when it has a problem. The app does not ban users.
 
