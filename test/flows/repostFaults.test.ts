@@ -1,12 +1,12 @@
 // Plan 5.3 (`fetchErrors`), 5.4 `rp:` step 2 and AC15: what a failing image host or a bad image does to the repost check. A fetch error waits 60
 // seconds and counts; three of them end the check (`repost-skipped`) and, on three posts in an hour, alert the mods. An image that cannot be
 // used (WebP, too large, another shape, not decodable) is skipped with an audit entry and is not tried again. The quick rules do not wait for any of it.
-import { reddit, redis } from '@devvit/web/server';
+import { redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { fixture } from '../image/helpers';
 import { T0 } from '../sim/clock';
-import { deferred, HOUR, killAt, MINUTE, recordOf, test } from './helpers';
-import { hashOf, indexKeys, originalOnly, queued, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
+import { HOUR, killAt, MINUTE, recordOf, test } from './helpers';
+import { hashOf, indexKeys, originalOnly, queued, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined); // a fetch error is logged as an error
 
@@ -200,63 +200,4 @@ test('3 kills in the image fetch stop the repost check: status error, an audit e
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', repost: { status: 'error' }, items: { new: { leases: 1 }, rp: { kills: 3 } } });
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: post.id, kind: 'rp', evt: 'error', reason: 'killed' }));
   expect(sim.modmail()).toEqual([expect.objectContaining({ subject: expect.stringContaining('errors') })]);
-});
-
-// A kill in the distinguish call of a report, with the same helpers as removal.test.ts for the removal.
-const types = (calls: { type: string }[]) => calls.map(({ type }) => type);
-type Reply = Awaited<ReturnType<typeof reddit.submitComment>>;
-
-/** A report that comes to its comment: the first post is stored, the second is a repost of it, and the next tick starts the report. */
-async function reportToStart(fx: Parameters<typeof repostSim>[0]) {
-  const { sim } = repostSim(fx);
-  const first = await sim.submit({ images: [VALLEY] });
-  await sim.advance('2m');
-  const again = await sim.submit({ images: [VALLEY_AGAIN] });
-  return { sim, first, again };
-}
-
-test('a kill in the distinguish call of a report: the retry goes on with the same comment, and the report comes once', async (fx) => {
-  const { sim, first, again } = await reportToStart(fx);
-  const dying = deferred();
-  const submit = reddit.submitComment.bind(reddit);
-  vi.spyOn(reddit, 'submitComment').mockImplementationOnce(async (options) => {
-    const reply = await submit(options);
-    reply.distinguish = () => {
-      dying.resolve();
-      return new Promise(() => undefined);
-    };
-    return reply;
-  });
-  void sim.runJob('tick');
-  await dying.promise;
-  expect(types(sim.actions(again.id))).toEqual(['comment']);
-  await sim.advance('3m'); // the lock of 45 seconds and the lease of 2 minutes run out
-  const text = repostComment({ newUrl: again.gallery[0]!.url, matchId: first.id.slice(3), matchUrl: first.gallery[0]!.url, age: '2 minutes ago', certainty: '100.00%' });
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
-  expect(await recordOf(sim, again.id)).toMatchObject({ repost: { status: 'done' }, items: { rp: { kills: 1, action: 'report', reported: true } } });
-});
-
-test('3 kills after the comment of a report: the app removes its comment, and the post stays', async (fx) => {
-  const { sim, again } = await reportToStart(fx);
-  let dying = deferred();
-  const hang = (reply: Reply) => {
-    reply.distinguish = () => {
-      dying.resolve();
-      return new Promise(() => undefined);
-    };
-    return reply;
-  };
-  const [submit, lookup] = [reddit.submitComment.bind(reddit), reddit.getCommentById.bind(reddit)];
-  vi.spyOn(reddit, 'submitComment').mockImplementationOnce(async (options) => hang(await submit(options)));
-  vi.spyOn(reddit, 'getCommentById').mockImplementation(async (id) => hang(await lookup(id)));
-  for (let attempt = 0; attempt < 3; attempt++) {
-    dying = deferred();
-    void sim.runJob('tick');
-    await dying.promise;
-    await sim.advance('2m', { only: [] }); // the lock and the lease run out
-  }
-  await sim.runJob('tick'); // this lease finds the 3rd kill
-  expect(types(sim.actions(again.id))).toEqual(['comment', 'removeComment']);
-  expect(await recordOf(sim, again.id)).toMatchObject({ repost: { status: 'error' }, items: { rp: { kills: 3, action: 'report', commentRemoved: true } } });
-  expect(await reddit.getPostById(again.id)).toMatchObject({ removed: false, locked: false });
 });

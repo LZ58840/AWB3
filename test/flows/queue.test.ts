@@ -105,7 +105,7 @@ test('a request that is killed counts as a kill; the post is checked again after
   await sim.advance('1m');
   expect(sim.actions(post.id)).toEqual(removal);
   expect((await recordOf(sim, post.id))?.items.new).toMatchObject({ leases: 2, kills: 1, open: false });
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('3 kills stop the post: status error, an audit entry and one alert to the mods; no action', async (fx) => {
@@ -197,7 +197,7 @@ test('a trigger that re-queues a post during the work is kept: the post is looke
   await tick;
   expect(sim.actions(post.id)).toEqual(removal);
   expect((await recordOf(sim, post.id))?.items.new).toMatchObject({ leases: 2, kills: 0 }); // the second look found the work done
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('a failing Reddit call is tried again after a minute', async (fx) => {
@@ -272,6 +272,7 @@ test('a tick works on at most 5 posts', async (fx) => {
   sim.install(SUB, rule);
   const posts = [];
   for (let i = 0; i < 7; i++) posts.push(await sim.submit({ images: [small] }));
+  await sim.advance('1s', { only: [] }); // the delete jobs of the removals are due after the posts that wait
   await sim.runJob('tick');
   expect(posts.map((post) => sim.actions(post.id).length > 0)).toEqual([true, true, true, true, true, false, false]);
   await sim.runJob('tick');

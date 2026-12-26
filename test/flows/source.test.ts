@@ -207,7 +207,7 @@ test('a post that fails a quick rule is removed once and gets no source check', 
   sim.install(SUB, { ...source, resolutionBad: true, minHorizontal: '1920x1080' });
   const post = await sim.submit({ images: [{ width: 1600, height: 1200, url: 'https://i.redd.it/abc123.png' }] });
   await sim.advance('1m');
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
   await sim.advance('2h');
   expect(sim.actions(post.id)).toEqual(REMOVAL(comment(BAD_RESOLUTION)));
 });

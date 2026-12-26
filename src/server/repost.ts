@@ -6,17 +6,18 @@ import { decodeGray, ImageRejected, MAX_BYTES, readHeader } from '../core/image/
 import { type Gray, prepare, type QueryVariant, rendition, thumbnail, variants } from '../core/image/features';
 import { compare, gate } from '../core/image/match';
 import { isAlive, isDeleted, postImages, singleImageUrl } from '../core/post';
+import { repostReason } from '../core/reasons';
 import { addMonths } from '../core/retention';
 import { repostAction } from '../core/rules/repost';
 import type { Failure, Mode, PostImage, RepostMatch } from '../core/types';
-import { act, findLostComment, resume } from './actions';
+import { findLostComment, remove, report, resume } from './actions';
 import { reasonOf } from './alert';
 import { fetchReason, openImage } from './fetch';
 import { getPost, inBatches, loadSource, skipInput } from './reddit';
 import { logLine, MEDIA_WAITS, modeOf, record, type Outcome, type Run } from './run';
 import { repostMonths } from './settings';
 import {
-  countError, dropSignatures, enqueue, findSignatures, goneKind, markGone, putSignature, readThumbnails, writeLastError, type RepostMatchRecord, type RepostRecord,
+  countError, dropSignatures, enqueue, findSignatures, goneKind, markGone, putSignature, readThumbnails, writeLastError, type ItemState, type RepostMatchRecord, type RepostRecord,
 } from './store';
 
 const MINUTE = 60_000;
@@ -133,44 +134,45 @@ async function search(run: Run, post: { id: string; createdAt: number }, image: 
   return { matches: [...best.values()].sort(byBest).slice(0, KEPT_MATCHES), skipped };
 }
 
+/** The end of the item: its status, and what the app did or would do, in the record and in the audit, with the similarity of the best match. */
+async function finish(run: Run, status: 'done' | 'indexed', action: NonNullable<ItemState['action']>, reason?: string): Promise<Outcome> {
+  const { rec, state } = run;
+  const { matches } = rec.repost!;
+  rec.repost!.status = status;
+  state.action = action;
+  state.rules = action === 'none' ? [] : ['repost'];
+  const similarity = action !== 'none' && matches.length > 0 ? Math.max(...matches.map((m) => m.similarity)) : undefined;
+  await record(run, { evt: 'repost', rules: state.rules, action, reason, similarity });
+  return {};
+}
+
 /**
- * An action that began in an earlier attempt (its comment is on the post) ends as it was decided, whatever the mode, the settings and the approval
- * are now, as `finishRemoval` does for `new:`: a comment that says "removed" must have its removal, and a report must take its comment away.
+ * A removal that began in an earlier attempt (its comment is on the post) ends as it was decided, whatever the mode and the settings are now,
+ * as `finishRemoval` does for `new:`: a comment that says "removed" must have its removal.
  */
 async function finishBegun(run: Run, post: Post, removedByApp: boolean): Promise<Outcome> {
-  const { rec, state } = run;
-  const progress = rec.repost!;
   // A mod approval wins over a removal that is not done yet, as in `finishRemoval` of `new:`.
-  if (state.action === 'remove' && post.approved && !removedByApp) {
-    progress.status = 'done';
+  if (post.approved && !removedByApp) {
+    run.rec.repost!.status = 'done';
     await record(run, { evt: 'skip', reason: 'approved' });
     return {};
   }
-  await act(run, post, state.action === 'remove' ? 'remove' : 'report', []);
-  progress.status = 'done';
-  const similarity = progress.matches.length > 0 ? Math.max(...progress.matches.map((m) => m.similarity)) : undefined;
-  await record(run, { evt: 'repost', rules: ['repost'], action: state.action, ...(similarity !== undefined && { similarity }) });
-  return {};
+  await remove(run, post, []);
+  return finish(run, 'done', 'remove');
 }
 
 /**
  * Plan 5.4 steps 6 and 7. A match whose post is not alive any more is dropped for this check, and the next best match of its image takes its place
  * (D10: the hash of a removed post stays); the post of a match that its author deleted (or that is gone) goes to the delete flow, which mends a delete
  * that was missed (a removed post does not). The best of the matches that are left gets what the repost mode says: in dry-run the audit only, in enforce
- * a removal (report only off and a similarity at the removal limit) or a report. The decision is kept before the first call, so that a retry, or a
- * give-up, goes on with it whatever the settings are then.
+ * a removal (report only off and a similarity at the removal limit) or a report. A removal is kept before its first call, so that a retry goes on with
+ * it whatever the settings are then. A report is not: until it is made nothing is on the post, so a retry decides again.
  */
 async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, acts: boolean): Promise<Outcome> {
   const { cfg, rec, state } = run;
   const repost = cfg.repost!;
   const progress = rec.repost!;
-  const finish = async (status: 'done' | 'indexed', action: 'none' | 'remove' | 'report' | 'would-remove' | 'would-report', more: { reason?: string; similarity?: number } = {}) => {
-    progress.status = status;
-    state.action = action;
-    await record(run, { evt: 'repost', rules: action === 'none' ? [] : ['repost'], action, ...more });
-    return {};
-  };
-  if (!acts) return finish('indexed', 'none', { reason: 'index-only' });
+  if (!acts) return finish(run, 'indexed', 'none', 'index-only');
 
   const ids = [...new Set(progress.matches.map(({ matchPostId }) => matchPostId))];
   const loaded = await inBatches(ids, getPost);
@@ -179,8 +181,14 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, a
   await Promise.all(dead.filter((id) => !olds.get(id) || isDeleted(olds.get(id)!)).map((id) => enqueue({ kind: 'del', postId: id }, Date.now())));
   // `search` gave the matches of an image best first: the first one that is alive is the best one that is alive.
   progress.matches = progress.matches.filter(({ matchPostId }) => !dead.includes(matchPostId)).filter((m, i, alive) => alive.findIndex(({ n }) => n === m.n) === i);
-  if (progress.matches.length === 0) return finish('done', 'none');
+  if (progress.matches.length === 0) return finish(run, 'done', 'none');
 
+  const decision = repostAction(repost, Math.max(...progress.matches.map((m) => m.similarity)));
+  if (mode !== 'enforce') return finish(run, 'done', `would-${decision}`);
+  if (decision === 'report') {
+    await report(run, post, repostReason(progress.matches));
+    return finish(run, 'done', 'report');
+  }
   const matches = await inBatches(progress.matches, async (m): Promise<RepostMatch> => {
     const old = olds.get(m.matchPostId)!;
     return {
@@ -192,21 +200,18 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, a
       similarity: m.similarity,
     };
   });
-  const similarity = Math.max(...progress.matches.map((m) => m.similarity));
-  const decision = repostAction(repost, similarity);
   state.rules = ['repost'];
-  if (mode !== 'enforce') return finish('done', `would-${decision}`, { similarity });
-  state.action = decision;
+  state.action = 'remove';
   await run.save(); // before the first call
   const failures: Failure[] = [{ rule: 'repost', months: repost.months, createdAt: post.createdAt.getTime(), matches }];
-  await act(run, post, decision, failures);
-  return finish('done', decision, { similarity });
+  await remove(run, post, failures);
+  return finish(run, 'done', 'remove');
 }
 
 /**
  * The `rp:` item (plan 5.4). Each attempt does one image: fetch, features, search, store; the attempt after the last image concludes. The post is
  * searched only when `new:` passed it (no skip reason, no failed rule), the repost mode is on, and it has no approval; it is acted on only when it
- * also has no skip flair now. Every other alive image post is only stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for an action that began: that one is finished.
+ * also has no skip flair now. Every other alive image post is only stored. Mode Off and repostMode off stop the item (no fetch, nothing stored), except for a removal that began: that one is finished.
  */
 export async function moderateRepost(run: Run): Promise<Outcome> {
   const { item, cfg, appUserId, rec, state } = run;
@@ -224,6 +229,8 @@ export async function moderateRepost(run: Run): Promise<Outcome> {
     state.fetchErrors = 0; // the errors of the first run do not count for this one
   }
   const progress: RepostRecord = (rec.repost = restart || !earlier ? { next: 0, matches: [] } : earlier);
+  // Killed, or failed, after the report and before its audit entry. Before every stop: whatever changed since, the report was made.
+  if (state.reported) return finish(run, 'done', 'report');
   const stop = (status: RepostRecord['status']): Outcome => {
     progress.status = status;
     return {};

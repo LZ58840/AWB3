@@ -33,8 +33,8 @@ const command = fc.oneof(
   { weight: 1, arbitrary: fc.record({ t: fc.constant('mode' as const), mode: fc.constantFrom(...MODES) }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant('repostMode' as const), mode: fc.constantFrom(...MODES) }) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant('reportOnly' as const), on: fc.boolean() }) },
-  // Reddit fails once: the next read of a post, or the next comment.
-  { weight: 1, arbitrary: fc.record({ t: fc.constant('fail' as const), what: fc.constantFrom('getPostById', 'submitComment') }) },
+  // Reddit fails once: the next read of a post, the next comment, or the next report.
+  { weight: 1, arbitrary: fc.record({ t: fc.constant('fail' as const), what: fc.constantFrom('getPostById', 'submitComment', 'report') }) },
   { weight: 8, arbitrary: fc.record({ t: fc.constant('advance' as const), minutes: fc.constantFrom(1, 2, 3, 5) }) },
 );
 const mode = fc.constantFrom<Mode>('enforce', 'enforce', 'dry-run', 'off');
@@ -43,7 +43,7 @@ type Scenario = typeof scenario extends fc.Arbitrary<infer S> ? S : never;
 
 type Entry = { postId: string; kind: string; evt: string; action?: string };
 const REMOVAL = 'comment,distinguish,lock,remove';
-const REPORT = 'comment,distinguish,removeComment,report';
+const REPORT = 'report';
 
 /** The posts that the app must leave alone: approved, deleted by the author, or removed by someone else (a filter keeps a post open). */
 const closed = (sim: Sim) =>
@@ -65,7 +65,7 @@ async function run(fx: Fx, { mode: first, repostMode: firstRepost, commands }: S
   const deletedByAuthor = new Set<string>(); // the delete event of each of these was delivered
   let seen = 0;
   try {
-    // No mutation in dry-run or off (the report and the removal of its comment also need the repost mode); none on a post that was approved, deleted
+    // No mutation in dry-run or off (a report also needs the repost mode); none on a post that was approved, deleted
     // or removed by someone else before the step.
     const step = async (change: () => Promise<unknown>) => {
       const before = closed(sim);
@@ -73,7 +73,7 @@ async function run(fx: Fx, { mode: first, repostMode: firstRepost, commands }: S
       for (const action of sim.world.actions.slice(seen)) {
         expect(before.has(action.postId), `${action.type} on ${action.postId}, which was closed before`).toBe(false);
         expect(modeNow, `${action.type} on ${action.postId} while the mode is ${modeNow}`).toBe('enforce');
-        if (action.type === 'report' || action.type === 'removeComment') expect(repostModeNow, `${action.type} on ${action.postId} while the repost mode is ${repostModeNow}`).toBe('enforce');
+        if (action.type === 'report') expect(repostModeNow, `${action.type} on ${action.postId} while the repost mode is ${repostModeNow}`).toBe('enforce');
       }
       seen = sim.world.actions.length;
     };

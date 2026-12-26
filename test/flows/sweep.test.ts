@@ -1,5 +1,4 @@
 // Plan 7.3 step 5: the sweep finds a post whose trigger never came, and the flair update gives a skipped post a second look.
-// 3.0 registers no trigger for a delete or a comment: it stores nothing that a delete must remove (3.1 adds onPostDelete).
 import { redis } from '@devvit/web/server';
 import { expect } from 'vitest';
 import { app } from '../../src/server/app';

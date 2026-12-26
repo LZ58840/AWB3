@@ -2,7 +2,7 @@
 import { context, reddit } from '@devvit/web/server';
 import type { Comment, Post } from '@devvit/web/server';
 import type { T1 } from '@devvit/web/shared';
-import { REPORT_REASON, renderComment } from '../core/messages';
+import { renderComment } from '../core/messages';
 import { isAlive, isRemoved } from '../core/post';
 import type { Failure } from '../core/types';
 import { reasonOf } from './alert';
@@ -20,7 +20,7 @@ export function resume({ state }: Run, post: Post): boolean {
 
 /**
  * An attempt that was killed in the comment call may have left a comment on the post: take it as the comment of the item. Asks Reddit only after
- * such a kill. A comment of another item is not taken: a report leaves one, and a source removal must not begin because of it.
+ * such a kill. A comment of another item is not taken: a repost removal that is half done has one, and a source removal must not begin because of it.
  * Nor is a comment that a mod removed: it tells nobody that the post is removed.
  * True when the item has a comment on the post, found now or known before.
  * shortcut: a comment of another item that also lost its id is still taken; compare the texts if that is ever seen.
@@ -37,8 +37,8 @@ export async function findLostComment({ rec, state, appUserId, save }: Run, post
   return state.commentId !== undefined;
 }
 
-/** The comment of R9 and its sticky. Gives the comment when this attempt wrote it. */
-async function stickyComment({ state, save }: Run, post: Post, failures: Failure[]): Promise<Comment | undefined> {
+/** The comment of R9 and its sticky. */
+async function stickyComment({ state, save }: Run, post: Post, failures: Failure[]): Promise<void> {
   let reply: Comment | undefined;
   if (state.commentId === undefined) {
     state.replyingAt = Date.now();
@@ -52,31 +52,16 @@ async function stickyComment({ state, save }: Run, post: Post, failures: Failure
     state.distinguished = true;
     await save();
   }
-  return reply;
 }
 
 /**
- * R9. Remove: comment, distinguish and sticky, lock, remove. Report: comment, distinguish and sticky, then the comment goes and the post is reported.
+ * R9: comment, distinguish and sticky, lock, remove.
  * A marker follows each call, so a retry does only what is left. When it returns, the action is done; a call that fails throws.
  * Call `resume` and `findLostComment` first: without them a retry can comment or remove a second time.
  */
-export async function act(run: Run, post: Post, action: 'remove' | 'report', failures: Failure[]): Promise<void> {
+export async function remove(run: Run, post: Post, failures: Failure[]): Promise<void> {
   const { state, save } = run;
-  const reply = await stickyComment(run, post, failures);
-  if (action === 'report') {
-    // shortcut: a kill between a call and its marker repeats the call; a second report is safer than none, so there is no guard for it.
-    if (!state.commentRemoved) {
-      await (reply ?? (await reddit.getCommentById(state.commentId as T1))).remove();
-      state.commentRemoved = true;
-      await save();
-    }
-    if (!state.reported) {
-      await reddit.report(post, { reason: REPORT_REASON });
-      state.reported = true;
-      await save();
-    }
-    return;
-  }
+  await stickyComment(run, post, failures);
   if (!state.locked) {
     await post.lock();
     state.locked = true;
@@ -92,6 +77,20 @@ export async function act(run: Run, post: Post, action: 'remove' | 'report', fai
 }
 
 /**
+ * One report with its reason, and nothing that the author can see. Once for each item: `reported` in the record is the only proof of it.
+ * The caller writes the audit entry.
+ */
+export async function report({ item, cfg, rec, state, startedAt, save }: Run, post: Post, reason: string): Promise<void> {
+  if (state.reported) return;
+  // shortcut: a kill between the call and its marker repeats the call; a second report is safer than none, so there is no guard for it.
+  const errors = (await reddit.report(post, { reason })).json?.errors ?? [];
+  // The client does not throw for these. No refusal is known, so there is no retry.
+  if (errors.length > 0) logLine(startedAt, { evt: 'report-errors', postId: item.postId, kind: item.kind, mode: modeOf(cfg, rec, item.kind), reason: errors.join('; ') });
+  state.reported = true;
+  await save();
+}
+
+/**
  * The item is given up with a comment of the app on the post: one last try at the removal, so that the comment is true. A post that a mod
  * approved, or that is gone or removed, is left alone. An error only goes to the log: the item is given up anyway. The caller saves the record.
  */
@@ -99,12 +98,6 @@ export async function settle(run: Pick<Run, 'item' | 'cfg' | 'rec' | 'state' | '
   const { item, cfg, rec, state, startedAt } = run;
   if (state.commentId === undefined || state.removed) return;
   try {
-    if (state.action === 'report') {
-      // A report has no removal: its comment says "removed", so the comment goes, and the post stays.
-      if (!state.commentRemoved) await (await reddit.getCommentById(state.commentId as T1)).remove();
-      state.commentRemoved = true;
-      return;
-    }
     const post = await getPost(item.postId);
     // Not `stopReason`: nothing comes after this try, so it also leaves alone a post that AutoModerator holds, and any removal, whatever the mode is.
     if (!post || post.approved || !isAlive(post)) return;

@@ -1,5 +1,6 @@
 // Plan 5.4 `rp:` and 7.4 "3.1 repost": the repost flow through the simulator, with real image bytes from the fake image host. A first post is
 // stored; a later post that looks like it is reported (report only, the default), or removed (report only off, a match at the removal limit).
+import { reddit, redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { decodeGray } from '../../src/core/image/decode';
 import { encodeSignature, encodeThumbnail, prepare, rendition, signature, thumbnail } from '../../src/core/image/features';
@@ -26,7 +27,7 @@ test('an image post gets an `rp:` item when repostMode is on and none when it is
   expect(await queued()).toEqual([]);
 });
 
-test('the first image post is stored: the list of its keys, its hash until the end of its week plus the months, its thumbnail for 30 days', async (fx) => {
+test('the first image post is stored: the list of its keys, its hash and its thumbnail, all until the end of its week plus the months', async (fx) => {
   const { sim } = repostSim(fx);
   const post = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
@@ -36,26 +37,25 @@ test('the first image post is stored: the list of its keys, its hash until the e
   expect(keys[`sigidx:${post.id}`]).toMatchObject({ text: '2026-50:1', expiresAt: END });
   expect(JSON.parse(keys['sig:2026-50']!.text)).toEqual({ [`${post.id}:1`]: `${T0}:${encodeSignature(signature(gray))}` });
   expect(keys['sig:2026-50']!.expiresAt).toBe(END);
-  expect(keys[`th:${post.id}:1`]).toMatchObject({ text: encodeThumbnail(thumbnail(gray)), expiresAt: T0 + 30 * DAY });
+  expect(keys[`th:${post.id}:1`]).toMatchObject({ text: encodeThumbnail(thumbnail(gray)), expiresAt: END });
   expect(await recordOf(sim, post.id)).toMatchObject({ status: 'done', firstRepostMode: 'enforce', repost: { status: 'done', next: 1, matches: [] } });
 });
 
-test('a re-upload of an earlier post is reported: comment, sticky, the comment removed, report; the text has the age and the similarity', async (fx) => {
+test('a re-upload of an earlier post is reported with one call: the reason names the earlier post and the similarity, and AWB writes no comment', async (fx) => {
   const { sim } = repostSim(fx);
   const first = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
   await sim.advance('3h', { only: [] });
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
   await sim.advance('2m');
-  const text = repostComment({ newUrl: again.gallery[0]!.url, matchId: first.id.slice(3), matchUrl: first.gallery[0]!.url, age: '3 hours ago', certainty: '100.00%' });
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
+  expect(sim.actions(again.id)).toEqual(REPORT(first));
   expect(sim.actions(first.id)).toEqual([]);
   expect(await sim.audit()).toContainEqual(
     expect.objectContaining({ postId: again.id, kind: 'rp', evt: 'repost', mode: 'enforce', rules: ['repost'], action: 'report', similarity: 100 }),
   );
   expect(await recordOf(sim, again.id)).toMatchObject({
     status: 'done',
-    items: { rp: { action: 'report', rules: ['repost'], commentRemoved: true, reported: true } },
+    items: { rp: { action: 'report', rules: ['repost'], reported: true } },
     repost: { status: 'done', matches: [{ n: 1, matchPostId: first.id, matchN: 1, matchCreatedAt: T0, gate: 0, variant: 'identity', changedTiles: 0, largestBlock: 0, similarity: 100 }] },
   });
 });
@@ -77,13 +77,34 @@ test('a match below the removal limit is only reported, also when report only is
   await sim.advance('2m');
   const again = await sim.submit({ images: [image('t6-b.jpg')] });
   await sim.advance('2m');
-  const text = repostComment({ newUrl: again.gallery[0]!.url, matchId: first.id.slice(3), matchUrl: first.gallery[0]!.url, age: '2 minutes ago', certainty: '95.31%' });
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
+  expect(sim.actions(again.id)).toEqual(REPORT(first, 95));
   expect((await recordOf(sim, again.id))?.repost?.matches).toEqual([expect.objectContaining({ similarity: 95.3125, changedTiles: 3, largestBlock: 3 })]);
 });
 
-test('each image of a gallery has its own match: the comment names the new image and the old image of each', async (fx) => {
+test('a gallery with two matches is reported once: the reason names the best match, not the first, and says 1 more', async (fx) => {
   const { sim } = repostSim(fx);
+  await sim.submit({ images: [image('t6-a.jpg')] });
+  const best = await sim.submit({ images: [VALLEY] });
+  await sim.advance('3m');
+  const again = await sim.submit({ images: [image('t6-b.jpg'), VALLEY_AGAIN] }); // 95.31% and 100%
+  await sim.advance('3m');
+  expect(sim.actions(again.id)).toEqual(REPORT(best, 100, 1));
+});
+
+test('a report that Reddit answers with errors is in the app log, because the client does not throw for them', async (fx) => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  const { sim } = repostSim(fx);
+  await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  vi.spyOn(reddit, 'report').mockResolvedValueOnce({ json: { errors: ['ALREADY_REPORTED'] } });
+  const again = await sim.submit({ images: [VALLEY_AGAIN] });
+  await sim.advance('2m');
+  const lines = log.mock.calls.map(([line]) => JSON.parse(String(line)) as object);
+  expect(lines).toContainEqual(expect.objectContaining({ evt: 'report-errors', postId: again.id, kind: 'rp', reason: 'ALREADY_REPORTED' }));
+});
+
+test('each image of a gallery has its own match: the comment of a removal names the new image and the old image of each', async (fx) => {
+  const { sim } = repostSim(fx, { repostReportOnly: false });
   const first = await sim.submit({ images: [VALLEY, image('t1-a.jpg')] });
   await sim.advance('2m');
   const again = await sim.submit({ images: [image('t1-a.jpg'), VALLEY_AGAIN] }); // the images in the other order
@@ -94,7 +115,7 @@ test('each image of a gallery has its own match: the comment names the new image
   expect(template).toContain(line(1, 'NEW', 'OLD')); // the helper writes the line of the legacy text
   const [new1, new2] = [again.gallery[0]!.url, again.gallery[1]!.url];
   const [old1, old2] = [first.gallery[0]!.url, first.gallery[1]!.url];
-  expect(sim.actions(again.id)).toEqual(REPORT(template.replace(line(1, 'NEW', 'OLD'), line(1, new1, old2) + line(2, new2, old1))));
+  expect(sim.actions(again.id)).toEqual(REMOVAL(template.replace(line(1, 'NEW', 'OLD'), line(1, new1, old2) + line(2, new2, old1))));
   expect((await recordOf(sim, again.id))?.repost?.matches).toEqual([
     expect.objectContaining({ n: 1, matchN: 2, similarity: 100 }),
     expect.objectContaining({ n: 2, matchN: 1, similarity: 100 }),
@@ -332,7 +353,7 @@ test('a skip flair that is set for a short time does not end the repost check, o
     expect(sim.actions(again.id)).toEqual([]);
     await sim.setFlair(again.id, 'Desktop');
     await sim.advance('3m');
-    expect(sim.actions(again.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'removeComment', 'report']);
+    expect(sim.actions(again.id).map(({ type }) => type)).toEqual(['report']);
     expect((await recordOf(sim, again.id))?.repost).toMatchObject({ status: 'done', matches: expect.arrayContaining([expect.objectContaining({ n: 1 })]) });
   }
 
@@ -386,8 +407,7 @@ test('a flair change that makes a skipped post checkable gives it its search', a
   expect((await recordOf(sim, again.id))?.repost?.status).toBe('indexed');
   await sim.setFlair(again.id, 'Desktop');
   await sim.advance('2m');
-  const text = repostComment({ newUrl: again.gallery[0]!.url, matchId: first.id.slice(3), matchUrl: first.gallery[0]!.url, age: '2 minutes ago', certainty: '100.00%' });
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
+  expect(sim.actions(again.id)).toEqual(REPORT(first));
   expect((await recordOf(sim, again.id))?.repost?.status).toBe('done');
   expect((await recordOf(sim, again.id))?.items.rp).toMatchObject({ action: 'report', rules: ['repost'], reported: true });
   expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: again.id, kind: 'rp', evt: 'repost', action: 'report', rules: ['repost'], similarity: 100 }));
@@ -417,8 +437,7 @@ test('a flair change in the middle of a gallery gives all its images the search:
   expect((await recordOf(sim, gallery.id))?.repost).toMatchObject({ next: 1, searched: false }); // the first image is stored and not searched; the item is running
   await sim.setFlair(gallery.id, 'Desktop');
   await sim.advance('6m');
-  const text = repostComment({ newUrl: gallery.gallery[0]!.url, matchId: first.id.slice(3), matchUrl: first.gallery[0]!.url, age: '2 minutes ago', certainty: '100.00%' });
-  expect(sim.actions(gallery.id)).toEqual(REPORT(text));
+  expect(sim.actions(gallery.id)).toEqual(REPORT(first));
   expect(await recordOf(sim, gallery.id)).toMatchObject({ repost: { status: 'done', next: 3, searched: true } });
 });
 
@@ -485,13 +504,13 @@ test('a crosspost is stored with the images of its parent', async (fx) => {
 
 // ---- retention
 
-test('the keys of an old post end with its week: a post that is checked 150 days late has the same end, and no thumbnail', async (fx) => {
+test('the keys of an old post end with its week: a post that is checked 150 days late has the same end, also for its thumbnail', async (fx) => {
   const { sim } = repostSim(fx);
   const post = await sim.submit({ images: [VALLEY] });
   vi.setSystemTime(T0 + 150 * DAY);
   await sim.runJob('tick');
   const keys = Object.fromEntries((await indexKeys(sim)).map((entry) => [entry.key, entry.expiresAt]));
-  expect(keys).toEqual({ 'sig:2026-50': END, [`sigidx:${post.id}`]: END }); // no thumbnail: the post is over 30 days old
+  expect(keys).toEqual({ 'sig:2026-50': END, [`sigidx:${post.id}`]: END, [`th:${post.id}:1`]: END });
 });
 
 test('a post that is checked after the end of its keys writes none of them', async (fx) => {
@@ -503,11 +522,21 @@ test('a post that is checked after the end of its keys writes none of them', asy
   expect(await recordOf(sim, post.id)).toMatchObject({ repost: { status: 'done', next: 1 } });
 });
 
-test('a candidate that is over 30 days old has no thumbnail: the check skips it and the audit says so', async (fx) => {
+test('a copy of a 40-day-old post is reported: the thumbnail lives as long as the hash', async (fx) => {
   const { sim } = repostSim(fx);
-  await sim.submit({ images: [VALLEY] });
+  const first = await sim.submit({ images: [VALLEY] });
   await sim.advance('2m');
-  vi.setSystemTime(T0 + 31 * DAY);
+  vi.setSystemTime(T0 + 40 * DAY);
+  const again = await sim.submit({ images: [VALLEY_AGAIN] });
+  await sim.advance('2m');
+  expect(sim.actions(again.id)).toEqual(REPORT(first));
+});
+
+test('a candidate whose thumbnail is missing is skipped, and the audit says so', async (fx) => {
+  const { sim } = repostSim(fx);
+  const first = await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  await redis.del(`th:${first.id}:1`);
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
   await sim.advance('2m');
   expect(sim.actions(again.id)).toEqual([]);

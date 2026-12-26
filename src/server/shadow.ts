@@ -1,6 +1,5 @@
 // The shadow report (plan 5.4): for each post, what AWB decided next to what the legacy bot did. It only reads.
-// 3.0 compares the quick rules and the source rule. The legacy repost decisions are not compared: they get the tag `repost`.
-// 3.1 (AWB repost, in dry-run) compares them: there, the tag `repost` goes and a legacy report that AWB did not make is a difference.
+// It compares the quick rules and the source rule. The legacy repost decisions are not compared: they get the tag `repost`.
 import { context, reddit } from '@devvit/web/server';
 import type { ModAction, Post } from '@devvit/web/server';
 import type { T3 } from '@devvit/web/shared';
@@ -156,7 +155,7 @@ export async function buildReport(days: number, now: number): Promise<ShadowRepo
     } satisfies Row];
   });
 
-  // Tags. A legacy report that AWB does not repeat is a repost report (3.0 has no repost). A legacy removal that AWB did not make is read:
+  // Tags. A legacy report that AWB does not repeat is a repost report (not compared). A legacy removal that AWB did not make is read:
   // a comment with a repost section only is a repost removal; an image on another host is D7; the rate limit alone is D2/D11. A removal of
   // AWB that legacy did not make gets no tag, also for the rate limit alone: D2 and D11 make AWB count fewer posts, not more.
   const tags = new Map<string, string>();

@@ -16,7 +16,7 @@ const page = (name: string) => readFileSync(join(root, 'test/fixtures', `legacy-
 // The command line cases start tsx.
 vi.setConfig({ testTimeout: 30_000 });
 
-// The 17 settings of devvit.json (3.0) in its order. They are written here again on purpose: a new setting needs a decision in the tool.
+// The 25 settings of devvit.json in its order. They are written here again on purpose: a new setting needs a decision in the tool.
 const KEYS = [
   'mode',
   'exceptAuthors',
@@ -35,6 +35,14 @@ const KEYS = [
   'rateLimitCountDeleted',
   'sourceComment',
   'sourceHours',
+  'repostMode',
+  'repostReportOnly',
+  'repostMonths',
+  'repostReportAt',
+  'repostRemoveAt',
+  'repostGate',
+  'repostNcc',
+  'repostMinTiles',
 ];
 
 // What the tool prints for a setting that the legacy page does not set: the defaults of plan 5.6, and `mode` dry-run (cut-over starts there).
@@ -56,6 +64,14 @@ const DEFAULTS = {
   rateLimitCountDeleted: false,
   sourceComment: false,
   sourceHours: 1,
+  repostMode: 'off',
+  repostReportOnly: true,
+  repostMonths: 6,
+  repostReportAt: 94,
+  repostRemoveAt: 98,
+  repostGate: 22,
+  repostNcc: 0.8,
+  repostMinTiles: 85,
 };
 
 // legacy-config-animewallpaper.yaml
@@ -77,6 +93,14 @@ const ANIMEWALLPAPER = {
   rateLimitCountDeleted: true,
   sourceComment: true,
   sourceHours: 1,
+  repostMode: 'off',
+  repostReportOnly: true,
+  repostMonths: 6,
+  repostReportAt: 94,
+  repostRemoveAt: 98,
+  repostGate: 22,
+  repostNcc: 0.8,
+  repostMinTiles: 85,
 };
 
 // legacy-config-animephonewallpapers.yaml: no horizontal sizes (null), one author, other flairs, vertical aspect 9:21 to 9:16.
@@ -111,6 +135,14 @@ rateLimitPosts: 4
 rateLimitCountDeleted: true
 sourceComment: true
 sourceHours: 1
+repostMode: off
+repostReportOnly: true
+repostMonths: 6
+repostReportAt: 94
+repostRemoveAt: 98
+repostGate: 22
+repostNcc: 0.8
+repostMinTiles: 85
 `;
 
 // The default page of the legacy bot (legacy requirements, Appendix B1): every rule off, no threshold.
@@ -159,27 +191,27 @@ describe('the two real legacy pages', () => {
     expect(problems).toEqual([]);
   });
 
-  it.each(['animewallpaper', 'animephonewallpapers'])('%s: all 17 settings, in the order of devvit.json', (name) => {
+  it.each(['animewallpaper', 'animephonewallpapers'])('%s: all 25 settings, in the order of devvit.json', (name) => {
     expect(Object.keys(convert(page(name)).settings)).toEqual(KEYS);
   });
 
   it('r/Animewallpaper warns about the repost keys and nothing else', () => {
     const { warnings } = convert(page('animewallpaper'));
     expect(warnings).toHaveLength(3);
-    expect(matching(warnings, /^RepostAny: not mapped in 3\.0\. AWB3 does not check reposts/)).toHaveLength(1);
-    // legacy report_only is false: the tool says that 3.1 reports first (OD4, D18)
-    expect(matching(warnings, /^RepostAny\.report_only is false.*3\.1 reports reposts first/)).toHaveLength(1);
+    expect(matching(warnings, /^RepostAny: not mapped, and the repost check stays Off\. A mod turns it on by hand/)).toHaveLength(1);
+    // legacy report_only is false: the tool says that AWB3 reports first (OD4, D18)
+    expect(matching(warnings, /^RepostAny\.report_only is false.*AWB3 reports reposts first/)).toHaveLength(1);
     // similarity_pct 1.0 never fires in legacy: the score is `sigmoid(...) > similarity_pct` and the sigmoid is at most 1
-    expect(matching(warnings, /^RepostAny\.similarity_pct \(1\).*similarity percent of AWB3 3\.1.*finds no repost/)).toHaveLength(1);
+    expect(matching(warnings, /^RepostAny\.similarity_pct \(1\).*similarity percent of AWB3.*finds no repost/)).toHaveLength(1);
   });
 
   it('r/AnimePhoneWallpapers reads `report_only: true,` as true, like legacy, and warns', () => {
     const { warnings, settings } = convert(page('animephonewallpapers'));
-    expect(settings).not.toHaveProperty('repostReportOnly'); // 3.0 has no such setting
+    expect(settings.repostReportOnly).toBe(true); // the default of AWB3, not the legacy value
     expect(warnings).toHaveLength(3);
     expect(matching(warnings, /^RepostAny\.report_only is "true,", not true or false\. Legacy \(Python\) reads it as true/)).toHaveLength(1);
-    expect(matching(warnings, /^RepostAny: not mapped in 3\.0/)).toHaveLength(1);
-    const similarity = matching(warnings, /^RepostAny\.similarity_pct \(0\.75\).*similarity percent of AWB3 3\.1/);
+    expect(matching(warnings, /^RepostAny: not mapped, and the repost check stays Off/)).toHaveLength(1);
+    const similarity = matching(warnings, /^RepostAny\.similarity_pct \(0\.75\).*similarity percent of AWB3/);
     expect(similarity).toHaveLength(1);
     expect(similarity[0]).not.toMatch(/finds no repost/); // 0.75 is a score that legacy can reach
     expect(matching(warnings, /report_only is false/)).toEqual([]); // legacy reports only here
@@ -198,11 +230,11 @@ describe('legacy keys and defaults', () => {
     expect(convert('enabled: true\n').settings).toEqual(DEFAULTS);
   });
 
-  it('mode is dry-run whatever the legacy switch says, and the 3.0 settings have no repost mode', () => {
+  it('mode is dry-run whatever the legacy switch says, and the repost check is off also when the legacy one is on', () => {
     for (const enabled of ['true', 'false']) {
       const { settings } = convert(`enabled: ${enabled}\nRepostAny:\n  enabled: true\n  report_only: true\n  similarity_pct: 0.75\n  threshold_months: 6\n`);
       expect(settings.mode).toBe('dry-run');
-      expect(settings).not.toHaveProperty('repostMode');
+      expect(settings.repostMode).toBe('off');
     }
   });
 

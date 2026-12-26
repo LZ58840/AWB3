@@ -40,6 +40,7 @@ async function sixPosts(sim: Sim) {
     await sim.submit({ images: [small] }),
     await sim.submit({ images: [small] }),
   ];
+  await sim.advance('1s', { only: [] }); // the delete jobs of the removals are due after the posts
   await sim.legacyAct(a.id, 'remove');
   await sim.legacyAct(d.id, 'remove', { text: comment(BAD_RESOLUTION) }); // the legacy comment names its rule
   await sim.legacyAct(e.id, 'remove');

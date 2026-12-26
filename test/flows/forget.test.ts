@@ -9,7 +9,7 @@ import { markGone } from '../../src/server/store';
 import { postDelete } from '../sim/events';
 import type { Sim } from '../sim/sim';
 import { deferred, holdAt, killAt, recordOf, SUB, test } from './helpers';
-import { image, indexKeys, queued, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
+import { image, indexKeys, queued, REPORT, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 const goneOf = async (sim: Sim, postId: string) => (await indexKeys(sim)).find(({ key }) => key === `gone:${postId}`);
 
@@ -58,8 +58,7 @@ test('D10: a mod removes the original and approves it again: its signatures stay
   await sim.approve(original.id);
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
   await sim.advance('2m');
-  const text = repostComment({ newUrl: again.gallery[0]!.url, matchId: original.id.slice(3), matchUrl: original.gallery[0]!.url, age: '3 minutes ago', certainty: '100.00%' });
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
+  expect(sim.actions(again.id)).toEqual(REPORT(original));
 });
 
 test('D10: a removal by the app itself (a repost removal) keeps the signatures of the removed post too, and leaves the tombstone of one day', async (fx) => {
@@ -121,7 +120,7 @@ test('a post that AutoModerator holds keeps its data, also when its filter sends
   await sim.advance('2m');
   expect(await goneOf(sim, held.id)).toBeUndefined();
   expect((await indexKeys(sim)).map(({ key }) => key)).toEqual(expect.arrayContaining([`sigidx:${held.id}`, `sigidx:${original.id}`]));
-  expect(sim.actions(held.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'removeComment', 'report']); // it is a repost, and it was checked
+  expect(sim.actions(held.id).map(({ type }) => type)).toEqual(['report']); // it is a repost, and it was checked
 });
 
 test('a delete during an rp: step leaves no signature: the step finds the tombstone after it wrote its keys and deletes them', async (fx) => {

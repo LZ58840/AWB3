@@ -116,7 +116,7 @@ vitest("test_red_first", RED_FIRST, [glob("tools/red-first.*")], "ci_rest", cpu 
 
 NAMED = CORE_AND_IMAGE + CASCADE + FLOWS_REPOST + FLOWS_REPOST_PARTS + FLOWS_REST + REPLAY + RED_FIRST + \
         ["test/props/%s.test.ts" % name for name in PROPS] + ["test/tools/%s.test.ts" % t for t in TOOLS]
-vitest("test_misc", [t for t in TESTS if t not in NAMED], SRC, "ci_rest", cpu = 2)
+vitest("test_misc", [t for t in TESTS if t not in NAMED], SRC + [file("README.md"), file("PRIVACY.md")], "ci_rest", cpu = 2)
 
 vitest("release_replay", [], SRC, "ci_static", script = "test:release")
 

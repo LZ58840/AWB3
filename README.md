@@ -1,11 +1,11 @@
 ![](https://raw.githubusercontent.com/LZ58840/AnimewallpaperBot/main/banner.png)
-# AnimewallpaperBot v3.0.3
+# AnimewallpaperBot v3.1.0
 A specialized moderation app for /r/Animewallpaper and /r/AnimePhoneWallpapers. It replaces the legacy AnimewallpaperBot (v2.7.0) and runs on the Reddit Developer Platform (Devvit) as `animewallpaperbotv3`.
 
 - [Terms of Use](https://www.reddit.com/r/Animewallpaper/wiki/awb-terms)
 - [Privacy Policy](https://www.reddit.com/r/Animewallpaper/wiki/awb-privacy)
 
-Version 3.0.3 fetches only from `i.redd.it`, the image host of Reddit. See [Fetch Domains](#fetch-domains). Version 3.0.3 has no repost check. Version 3.1 adds it.
+AWB3 fetches only from `i.redd.it` and `preview.redd.it`, the image hosts of Reddit. See [Fetch Domains](#fetch-domains).
 
 ## Features
 - Flair Rules (`flairRules`)
@@ -14,7 +14,7 @@ Version 3.0.3 fetches only from `i.redd.it`, the image host of Reddit. See [Fetc
 - Aspect Ratio Thresholds (`aspectRatio`)
 - Rate Limiting (`rateLimit`)
 - Source Comment Detection (`sourceComment`)
-- Repost Detection (version 3.1)
+- Repost Detection (`repostMode`)
 
 A moderator turns on each rule in the install settings. All rules are off by default.
 
@@ -26,8 +26,9 @@ A moderator turns on each rule in the install settings. All rules are off by def
 | Aspect Ratio Thresholds | Removes a post when an image is too tall or too wide for its orientation. AWB3 does not check square images. |
 | Rate Limiting | Removes a post when its author already made the allowed number of posts in the time window. |
 | Source Comment | Removes a post when its author wrote no top-level comment before the deadline. |
+| Repost Detection | Reports a post when an image looks like an image of an earlier post. It can also remove the post. See [Repost Check](#repost-check). |
 
-When a post breaks a rule and the mode is **Enforce**, AWB3:
+When AWB3 removes a post, it:
 1. writes a comment that gives the reasons;
 2. marks the comment as a moderator comment and pins it;
 3. locks the post;
@@ -52,7 +53,7 @@ Notes on the checks:
 - If Reddit did not finish an image, AWB3 waits. After about 16 minutes, it checks the post with the images that are ready.
 - The rate limit rule and the source comment rule apply to every post, with or without an image.
 - AWB3 checks a post that AutoModerator holds for review.
-- AWB3 does not ban users. Version 3.0.3 does not report posts.
+- AWB3 does not ban users.
 
 AWB3 does not check these posts:
 - a post that a moderator approved;
@@ -61,6 +62,35 @@ AWB3 does not check these posts:
 - a post of the app account;
 - a post of an exempt author;
 - a post with a `skip` flair.
+
+## Repost Check
+The repost check compares each new image with the images of earlier posts in the same subreddit. It has its own mode, **Repost check** (`repostMode`), which is **Off** by default.
+
+By default, AWB3 only reports a repost. The report is in the mod queue, with this reason:
+
+```
+Possible repost of https://redd.it/1yed4jb (98% similar, 2 more)
+```
+
+- The link opens the earlier post that has the most similar image. The percent is rounded down.
+- "2 more" means that 2 other images of the new post also match an earlier image. **AWB: explain** lists each match.
+- A report writes no comment and no lock. The post stays up.
+
+When **Report reposts only** is off, AWB3 removes a post that reaches the removal limit, with a comment as for the other rules. It reports the others.
+
+What to know before you turn it on:
+- AWB3 knows only the images that were posted while the check was in Dry run or Enforce. In the first months, it finds only the reposts of those images.
+- AWB3 checks one image each minute. A gallery of 20 images takes about 20 minutes.
+- AWB3 stores the images of a post that a moderator approved, or that has a `skip` flair, but does not report or remove that post.
+- AWB3 does not use a match with a post that is removed or deleted now.
+- AWB3 reads the small image that Reddit makes for the first image of a post. For the other images of a gallery it reads the original. It skips an original over 16 megapixels or 20 MiB.
+
+How good it is, measured with image pairs from r/Animewallpaper at the default limits:
+- It found 21 of 24 real reposts.
+- It flagged 3 of 98 pairs that are not reposts.
+- It flagged none of 33,024 pairs of unrelated images. This does not prove that it never happens. Up to about 1.6% of posts is still possible in a collection of that size (183 images), and the live collection is about 6 times larger.
+- It finds a flipped image, a quarter turn, a half turn, and a crop of up to 5% on each side. It does not reliably find a crop of 10% or more on each side, or a tilted image.
+- A recolor, another background, or a new layout of the same art is not a repost by the rules of these subreddits. AWB3 can still report one. A moderator decides.
 
 ## Quick Start Guide
 1. Open the [app directory](https://developers.reddit.com/apps). Select `animewallpaperbotv3`.
@@ -72,6 +102,7 @@ AWB3 does not check these posts:
 7. Select **AWB: explain** in the three-dot menu of a post. Read why AWB3 acted or did not act.
 8. If the legacy bot runs next to AWB3, select **AWB: shadow report**. Compare the decisions of the two bots.
 9. When the decisions are right, set **Mode** to **Enforce**.
+10. For the repost check, set **Repost check** to **Dry run**. When **AWB: status** and **AWB: explain** look right, set it to **Enforce**.
 
 A higher mode applies only to posts that AWB3 sees for the first time after the change. A lower mode applies to all posts at once. See [Modes](#modes).
 
@@ -97,16 +128,26 @@ Moderators edit these install settings. The install settings page rejects a valu
 | Count deleted posts (`rateLimitCountDeleted`) | off | On or off. When on, deleted posts count toward the limit. |
 | Require a source comment (`sourceComment`) | off | On or off. |
 | Hours to write the source comment (`sourceHours`) | 1 | A number from 0.01 to 696. The hours start at the creation time of the post. |
+| Repost check (`repostMode`) | Off | Off, Dry run, or Enforce. **Mode** limits it: see [Modes](#modes). |
+| Report reposts only (`repostReportOnly`) | on | On: AWB3 reports a repost and never removes it. Off: AWB3 removes a repost that reaches the removal limit, and reports the others. |
+| History length (months) (`repostMonths`) | 6 | A whole number from 1 to 8. AWB3 compares a new image with the images of this many months. |
+| Repost report limit (similarity %) (`repostReportAt`) | 94 | A number from 85 to 100. 94 allows a changed block of 3 tiles of 64. |
+| Repost removal limit (similarity %) (`repostRemoveAt`) | 98 | A number from 90 to 100, not below the report limit. 98 allows a changed block of 1 tile of 64. |
+| Hash distance limit (advanced) (`repostGate`) | 22 | A number from 10 to 30. The largest difference of the image hashes that AWB3 compares further. |
+| Correlation limit (advanced) (`repostNcc`) | 0.8 | A number from 0.5 to 0.99. The smallest correlation of the two images. |
+| Matching tiles (advanced, %) (`repostMinTiles`) | 85 | A number from 70 to 100. The smallest share of the image that must match. |
 
 - A rule with a switch is on only when the switch is on and its values are complete. If not, AWB3 keeps that rule off and sends the alert `config`.
 - If **Exempt authors** or **Flair rules** has an error, AWB3 sets the mode to Off. A lost exemption must not cause a removal.
 
 ## Modes
-- `off` - AWB3 does not check, comment, pin, lock, or remove. It writes no audit entry and no rate-limit record for a post. It keeps a status record for each post. Errors still go to the log. The alerts still work.
-- `dry-run` - AWB3 checks each post and writes the result to its audit log. The result is "would remove" or "no action". AWB3 does not comment, pin, lock, or remove.
-- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule.
+- `off` - AWB3 does not check, comment, pin, lock, remove, or report. It writes no audit entry and no rate-limit record for a post. It keeps a status record for each post. When an author deletes a post, AWB3 still deletes its image data. Errors still go to the log. The alerts still work.
+- `dry-run` - AWB3 checks each post and writes the result to its audit log. The result is "would remove", "would report", or "no action". AWB3 does not comment, pin, lock, remove, or report.
+- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. A report has no comment.
 
-Each post has one mode. It is the lower of two modes: the mode at the first look of AWB3 at the post, and the current mode. The order, from lowest to highest, is Off, Dry run, Enforce.
+The repost check has its own mode with the same three values. The lower of the two modes applies: with **Mode** on Dry run, the repost check takes no action. When the repost check is off, AWB3 fetches no image for it and stores no new image data.
+
+Each post has one mode for the rules, and one for the repost check. Each is the lower of two modes: the mode at the first look of AWB3 at the post, and the current mode. The order, from lowest to highest, is Off, Dry run, Enforce.
 - A post that AWB3 first saw in Dry run is not removed after you set Enforce.
 - A post that AWB3 first saw in Off is not checked later.
 - When you set a lower mode, it applies to all posts at once.
@@ -114,8 +155,8 @@ Each post has one mode. It is the lower of two modes: the mode at the first look
 
 ## Menu Items
 Only moderators see these items.
-- `AWB: status` (subreddit menu) - the mode, the time of the last tick, the queue, the errors in a row, and the last error. The p95 time from submit to action (95% of the actions took this time or less). The decisions of today and of the last 7 days (remove, would remove, no action), and the rules of the removals.
-- `AWB: explain` (post menu) - the status of the post, its first mode, and its creation time. For each check: the action, the rules, the counters, and the steps done. If AWB3 has no record of the post, it says so.
+- `AWB: status` (subreddit menu) - the mode, the time of the last tick, the queue, the errors in a row, and the last error. The p95 time from submit to action (95% of the actions took this time or less). The decisions of today and of the last 7 days (remove, would remove, report, would report, no action), the rules of the removals, and the rules of the reports. When the repost check is on in the settings: its mode, its limits, and its results and image problems of the last 7 days.
+- `AWB: explain` (post menu) - the status of the post, its first mode, and its creation time. For each check: the action, the rules, the counters, and the steps done. For the repost check: each match with its numbers. If AWB3 has no record of the post, it says so.
 - `AWB: shadow report` (subreddit menu) - a form asks for 1 to 7 days (default 7). The report compares AWB3 with the legacy bot: posts compared, agreement, removals that only one bot made, agreement for each rule, and the p95 time.
 
 The shadow report reads the mod log for actions of the user AnimewallpaperBot. It has no legacy actions to compare when the legacy bot does not run. It leaves out a post when a known difference explains the result, for example a repost action of the legacy bot.
@@ -128,44 +169,53 @@ AWB3 sends each alert as a mod notification in modmail. The subject has the form
 - `queue-stalled` - the oldest item in the queue is more than 10 minutes late. Select **AWB: status** to see the queue. AWB3 checks posts more slowly than they arrive.
 - `audit-mismatch` - the mod log and the audit log do not agree on the removals of the last 24 hours. Compare the post IDs in the alert with the mod log.
 - `no-images <post ID>` - AWB3 did not get the size of every image of a post. An image without a size passes the image rules. Check the post by hand.
+- `repost-fetch` - AWB3 could not fetch the images of 3 or more posts in the last hour. It checks no repost while the image host fails. The other rules still work.
 
 If the same alert repeats, contact the author. See [Contact](#contact).
 
 ## How It Works
-- Permissions: Reddit API (moderator scope), Redis, and HTTP for one domain (see [Fetch Domains](#fetch-domains)). The app account does all actions. No action runs as a user.
-- Reddit API: AWB3 reads posts, comments, the list of new posts, the mod queue, and the mod log. It writes comments, pins, locks, removals, and mod notifications.
+- Permissions: Reddit API (moderator scope), Redis, and HTTP for two domains (see [Fetch Domains](#fetch-domains)). The app account does all actions. No action runs as a user.
+- Reddit API: AWB3 reads posts, comments, the list of new posts, the mod queue, and the mod log. It writes comments, pins, locks, removals, reports, and mod notifications.
 - `onPostSubmit` - adds the new post to the queue in Redis and writes the rate-limit record of the author, unless the mode is Off.
 - `onPostFlairUpdate` - adds a post that is less than 48 hours old and was skipped, or whose later check stopped because of a `skip` flair.
+- `onPostDelete` - adds a short job for a post that was deleted or removed, also when the repost check is off. When the author deleted the post, the job deletes its image data.
 - `tick` - runs every minute. Checks the posts in the queue, at most 5 in one run.
 - `sweep` - runs every 5 minutes. Reads the 100 newest posts and the mod queue. Adds the posts that are less than 48 hours old and that AWB3 did not see.
 - `health` - runs every 15 minutes. Sends alerts. Writes one summary of the shadow report each day, when the mode is not Off.
 
 ## Fetch Domains
-AWB3 fetches from this domain only:
+AWB3 fetches from these domains only:
 
-- `i.redd.it` - the image host of Reddit. For some posts, for example NSFW posts with one image, the Reddit API does not give the width and the height of the image. AWB3 then requests the first 1 MiB of the image file of that post to find them. The image rules need them. The request holds the image address and no user data. AWB3 does not store the file.
+- `i.redd.it` - the image host of Reddit. For some posts, for example NSFW posts with one image, the Reddit API does not give the width and the height of the image. AWB3 then requests the first 1 MiB of the image file of that post to find them. The image rules need them. For the repost check, AWB3 requests the whole image file when it cannot use the small image.
+- `preview.redd.it` - the host of the small images that Reddit makes. The repost check requests the image that is 320 pixels wide.
+
+A request holds the image address and no user data. AWB3 does not store the file.
 
 ## Data
-Each installation has its own storage in Redis. Redis holds no post titles, no post bodies, and no URLs. AWB3 keeps the user ID of an author only in the rate-limit record. Version 3.0.3 requests the start of an image file (at most 1 MiB) only when Reddit does not give the image size. It does not store the file or other image data.
+Each installation has its own storage in Redis. Redis holds no post titles, no post bodies, and no URLs. AWB3 keeps the user ID of an author only in the rate-limit record. AWB3 stores no image file. For the repost check it stores hashes and small gray thumbnails.
 
 | Data | What it holds | How long |
 |---|---|---|
-| Post record | The status, the first mode, and the creation time of a post. The rules that failed and the action. The ID of the comment that AWB3 wrote. The steps done and the error counts. | 30 days after the last write |
-| Audit log | One entry for each decision, skip, image wait that timed out, and error. An entry has the post ID, the rules, the action, the mode, the reason, and the time. One daily summary of the shadow report. | 30 days after the last entry of the day |
+| Post record | The status, the first mode, and the creation time of a post. The rules that failed and the action. The ID of the comment that AWB3 wrote. The steps done and the error counts. For the repost check: the IDs of the matched posts and the numbers of each match. | 30 days after the last write |
+| Audit log | One entry for each decision, skip, image wait that timed out, and error. An entry has the post ID, the rules, the action, the mode, the reason, the similarity, and the time. One daily summary of the shadow report. | 30 days after the last entry of the day |
 | Rate-limit record | The user ID of an author, and the IDs and creation times of the recent posts of the author. | The rate limit window (24 hours by default, 720 hours at most) |
+| Image hashes | For each image: short codes that describe how it looks, its size, the post ID, and the creation time of the post. For each post: the week and the number of its images. | `repostMonths` plus up to 3 weeks after the creation of the post. Deleted when the author deletes the post. |
+| Thumbnails | For each image: a gray picture with a long side of 128 pixels. | The same as the hash of the image |
+| Delete records | The post ID, and one word: the author deleted the post, or it was removed. | 1 day after a removal, `repostMonths` plus 1 month after a delete by the author |
 | Queue | The IDs of the posts that wait for a check, and their due times. | Until AWB3 finishes the work |
 | Tick lock | One lock value. | 45 seconds |
-| App status | The time of the last tick. The error count and the last error. The ID of the app account. The time of the last alert for each reason. The day of the last summary. | No expiry |
+| App status | The time of the last tick. The error count and the last error. The ID of the app account. The time of the last alert for each reason. The day of the last summary. The history length that the stored hashes follow. | No expiry |
 | Install settings | The values that moderators enter. Devvit stores them. | Until moderators change them or uninstall the app |
-| App logs | One JSON line for each decision, skip, failed read of an image size, and error: the event, the subreddit, the post ID, the mode, the rules, the action, and the duration in milliseconds. An error line has the error text and the stack trace. Devvit stores the logs. | Up to 7 days (see PRIVACY.md) |
+| App logs | One JSON line for each decision, skip, failed read of an image, delete job, and error: the event, the subreddit, the post ID, the mode, the rules, the action, the similarity, and the duration in milliseconds. An error line has the error text and the stack trace. Devvit stores the logs. | Up to 7 days (see PRIVACY.md) |
 
 ## Stop or Roll Back
 - Set **Mode** to **Off**. AWB3 reads the settings every minute. Then it makes no new check and no new action. AWB3 finishes a removal that it already started.
+- To stop only the repost check, set **Repost check** to **Off**. The stored image data ends by itself.
 - To undo a removal, approve the post. AWB3 does not act on an approved post. AWB3 does not delete its comment and does not unlock the post. Delete the comment and unlock the post by hand, if you want.
 - To remove the app, uninstall it. Devvit deletes the data and the settings of the installation. You cannot recover them.
 
 ## Changes from v2.7.0
-- AWB3 has no repost check in version 3.0.3.
+- The repost check is new. It works in another way than the legacy one, so the limits of the legacy bot do not fit. A report has its reason in the mod queue. The legacy bot wrote a comment, removed it, and then reported the post.
 - AWB3 reads install settings. The legacy bot read the wiki page `awb`. The install settings page rejects a bad value. A rule with a bad setting is off, and AWB3 sends the alert `config`. The legacy bot stopped all moderation without a message.
 - AWB3 numbers the images in a comment by their position in the gallery. The legacy bot numbered only the images that failed.
 - The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself.
