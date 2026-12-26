@@ -1,3 +1,4 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { PostState, RateCandidate } from '../../src/core/types';
 import { checkRateLimit, formatDuration } from '../../src/core/rules/rateLimit';
@@ -29,7 +30,8 @@ describe('formatDuration', () => {
 // Legacy L§1.5 and L§4(b): the post fails when the number of counted other posts of the author in the window
 // is >= the limit (limit 3 allows 3 posts and removes the 4th: AC9). Counted: not removed, and not deleted unless
 // deleted posts count. Window: legacy `current - other < W`, so a post exactly W old is not counted (the message
-// "wait until oldest + W" stays true). D2: only posts made before the current post count.
+// "wait until oldest + W" stays true). Both times are first rounded to the nearest 5 minutes (v3.1, L1).
+// D2: only posts made before the current post count.
 describe('checkRateLimit', () => {
   const T = Date.UTC(2024, 11, 4, 11, 35, 0);
   const rate = { hours: 24, posts: 3, countDeleted: false };
@@ -64,11 +66,31 @@ describe('checkRateLimit', () => {
     });
   });
 
-  it('counts a post that is just inside the window and not a post that is exactly one window old', () => {
-    const inside = [post('a', HOUR), post('b', 2 * HOUR), post('c', 24 * HOUR - 1)];
+  it('counts a post that is just inside the window and not a post that is exactly one window old', async () => {
+    const inside = [post('a', HOUR), post('b', 2 * HOUR), post('c', 24 * HOUR - 5 * MIN)];
     expect(checkRateLimit(rate, T, inside)).not.toBeUndefined();
     const edge = [post('a', HOUR), post('b', 2 * HOUR), post('c', 24 * HOUR)];
     expect(checkRateLimit(rate, T, edge)).toBeUndefined();
+    // L3, at any place on the clock: a post one window old or older never counts; one that is 5 minutes or more inside always counts.
+    await fc.assert(
+      fc.property(fc.integer({ min: 0, max: HOUR }), fc.integer({ min: -10 * MIN, max: 10 * MIN }), fc.integer({ min: 1, max: 720 }), (shift, inside, hours) => {
+        const now = T + shift;
+        const old = { id: 'old', createdAt: now - hours * HOUR + inside, ...state() };
+        const removed = checkRateLimit({ hours, posts: 1, countDeleted: false }, now, [old]) !== undefined;
+        if (inside <= 0) expect(removed).toBe(false);
+        if (inside >= 5 * MIN) expect(removed).toBe(true);
+      }),
+      { seed: 20261226, numRuns: 1000 },
+    );
+  });
+
+  it('compares the times to the nearest 5 minutes, and gives the exact times to the comment (L1, L2, L4)', () => {
+    const day = Date.UTC(2026, 11, 1);
+    const at = (h: number, m: number) => day + h * HOUR + m * MIN;
+    const check = (old: number, now: number) => checkRateLimit({ ...rate, posts: 1 }, now, [{ id: 'old', createdAt: old, ...state() }]);
+    expect(check(at(12, 2), at(24 + 11, 58))).toBeUndefined();
+    expect(check(at(12, 3), at(24 + 12, 2))).toMatchObject({ createdAt: at(36, 2), recent: [{ id: 'old', createdAt: at(12, 3) }], nextAt: at(36, 3) });
+    expect(check(at(12, 3), at(12, 4))).toBeDefined(); // both round to 12:05: the order still uses the exact times
   });
 
   it('does not count a post made at the same time as, or after, the current post (D2)', () => {
