@@ -8,6 +8,7 @@ export type RawSettings = Record<string, unknown>;
 // Number settings: default (plan 5.6) and range. Hours are at most 30 days, the lifetime of a post record (plan 5.5). The source deadline
 // stays 24 hours inside that: the check at the deadline needs the record, which lives 30 days from the first look.
 export const NUMBER_SETTINGS = {
+  resolutionTypoEdits: { def: 1, min: 0, max: 2, whole: true },
   rateLimitHours: { def: 24, min: 1, max: 720, whole: true },
   rateLimitPosts: { def: 4, min: 1, max: 1000, whole: true },
   sourceHours: { def: 1, min: 0.01, max: 696, whole: false },
@@ -77,7 +78,7 @@ export function parseConfig(raw: RawSettings): { config: Config; problems: strin
     mode: guard<Mode>('mode', 'off', () => parseMode(raw.mode)),
     exceptAuthors,
     flairRules,
-    resolutionMismatch: raw.resolutionMismatch === true,
+    resolutionMismatch: rule('resolutionMismatch', () => ({ typoEdits: num('resolutionTypoEdits'), acceptSwapped: raw.resolutionAcceptSwapped !== false })),
     resolutionBad: rule('resolutionBad', () => {
       const min: Partial<Record<'horizontal' | 'vertical' | 'square', Size>> = {};
       for (const [orientation, key] of [

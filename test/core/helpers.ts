@@ -14,7 +14,6 @@ export const cfg = (o: Partial<Config> = {}): Config => ({
   mode: 'enforce',
   exceptAuthors: [],
   flairRules: new Map(),
-  resolutionMismatch: false,
   canary: false,
   ...o,
 });

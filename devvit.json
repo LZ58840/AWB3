@@ -109,8 +109,21 @@
       "resolutionMismatch": {
         "type": "boolean",
         "label": "Check the size tags in the title",
-        "helpText": "Remove a post when its title has a size tag, such as [1920x1080], and an image has a different size.",
+        "helpText": "Remove a post when its title has a size tag, such as [1920x1080], and an image has a different size. When the only problem is a small typo in the size tag, AWB reports the post and does not remove it.",
         "defaultValue": false
+      },
+      "resolutionTypoEdits": {
+        "type": "number",
+        "label": "Typo limit in size tags (edits)",
+        "helpText": "The wrong digits that a small typo can have in the width, and in the height, from 0 to 2. One edit is a digit changed, added, missing, or swapped with its neighbor. A real size can also be a small typo of another one: 1280 for 1080 with 1, and 1080 for 1920 with 2.",
+        "defaultValue": 1,
+        "validationEndpoint": "/internal/settings/validate/resolutionTypoEdits"
+      },
+      "resolutionAcceptSwapped": {
+        "type": "boolean",
+        "label": "Accept swapped width and height",
+        "helpText": "On: a size tag with the width and the height swapped, such as [1080x1920] for a 1920x1080 image, is a small typo. Off: a swapped tag is still a small typo when both sides are within the typo limit.",
+        "defaultValue": true
       },
       "resolutionBad": {
         "type": "boolean",

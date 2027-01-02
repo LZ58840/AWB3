@@ -10,3 +10,13 @@ export function repostReason(matches: { matchPostId: string; similarity: number 
   const more = matches.length > 1 ? `, ${matches.length - 1} more` : '';
   return `Possible repost of https://redd.it/${bare(best.matchPostId)} (${Math.floor(best.similarity)}% similar${more})`;
 }
+
+/** The texts of the reports of one post (at least one), as many as fit; the others are counted. */
+export function reportReason(texts: string[]): string {
+  const more = (kept: number) => (kept < texts.length ? `; +${texts.length - kept} more` : '');
+  for (let kept = texts.length; kept > 0; kept--) {
+    const reason = texts.slice(0, kept).join('; ') + more(kept);
+    if (reason.length <= REPORT_REASON_MAX) return reason;
+  }
+  return texts[0]!.slice(0, REPORT_REASON_MAX - more(1).length) + more(1);
+}

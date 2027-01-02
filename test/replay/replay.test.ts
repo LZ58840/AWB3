@@ -7,6 +7,7 @@
 // a replay: the mode is enforce, the settings are valid, and no post is deleted before its first look.
 // With only the sample fixture present, the replay runs on the sample.
 import { expect, vi } from 'vitest';
+import { checkMismatch, sizeTypos } from '../../src/core/rules/resolution';
 import { test } from '../flows/helpers';
 import { beforeDeadline, corpusNames, corpusProblems, type CorpusPost, digest, KNOWN_UNKNOWN, legacyDidNotLook, loadCorpus as load, replay, tally, type Corpus } from './replay';
 
@@ -156,4 +157,12 @@ test('title lost: a Reddit removal with no size tag left drops only the legacy m
   await reset(fx);
   post.title = '(941x1673)'; // the tag is there: the corpus shows what legacy saw, so the items are compared
   expect((await replay(fx, corpus, settings)).find(({ id }) => id === 'p00011')).toMatchObject({ verdict: 'differs' });
+});
+
+test('the typo grace of 3.1: of the 24 title mismatches in the two real corpora, exactly two are typos at the defaults (T6)', () => {
+  expect(typeof sizeTypos).toBe('function');
+  const posts = ['animewallpaper', 'animephonewallpapers'].flatMap((name) => load(name).corpus.posts).map(({ id, title, images }) => ({ id, title, images: images.map((image, i) => ({ ...image, n: i + 1 })) }));
+  const mismatched = posts.filter(({ title, images }) => checkMismatch(title, images));
+  expect(mismatched).toHaveLength(24);
+  expect(mismatched.filter(({ title, images }) => sizeTypos(title, images, { typoEdits: 1, acceptSwapped: true }).length > 0).map(({ id }) => id)).toEqual(['p00099', 'p00128']);
 });

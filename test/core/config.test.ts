@@ -9,7 +9,6 @@ describe('parseConfig: defaults', () => {
       mode: 'off',
       exceptAuthors: [],
       flairRules: new Map(),
-      resolutionMismatch: false,
       canary: false,
     });
     expect(problems).toEqual([]);
@@ -93,6 +92,26 @@ describe('parseConfig: flairRules', () => {
     expect(config.mode).toBe('enforce');
     expect(config.repost?.mode).toBe('dry-run');
     expect(problems).toEqual([]);
+  });
+});
+
+// 3.1, T3: the limit is a whole number from 0 to 2, default 1; swapped sides are accepted unless the setting is off.
+describe('parseConfig: resolutionMismatch', () => {
+  it('accepts one edit and swapped sides by default', () => {
+    expect(parseConfig({ resolutionMismatch: true })).toMatchObject({ config: { resolutionMismatch: { typoEdits: 1, acceptSwapped: true } }, problems: [] });
+  });
+
+  it.each([0, 2])('reads the limit %j and the switch', (resolutionTypoEdits) => {
+    const { config, problems } = parseConfig({ resolutionMismatch: true, resolutionTypoEdits, resolutionAcceptSwapped: false });
+    expect(config.resolutionMismatch).toEqual({ typoEdits: resolutionTypoEdits, acceptSwapped: false });
+    expect(problems).toEqual([]);
+  });
+
+  it.each([-1, 3, 1.5])('is off, with a problem that names the setting, for the limit %j; the other rules stay on', (resolutionTypoEdits) => {
+    const { config, problems } = parseConfig({ mode: 'enforce', resolutionMismatch: true, resolutionTypoEdits, sourceComment: true });
+    expect(problems).toEqual(['resolutionMismatch: resolutionTypoEdits: Write a whole number from 0 to 2.']);
+    expect(config.resolutionMismatch).toBeUndefined();
+    expect(config).toMatchObject({ mode: 'enforce', sourceComment: { hours: 1 } });
   });
 });
 
@@ -328,9 +347,9 @@ describe('parseConfig: repost', () => {
 
 describe('parseConfig: switches', () => {
   it('reads resolutionMismatch and canary as on only for true', () => {
-    expect(parseConfig({ resolutionMismatch: true, canary: true }).config).toMatchObject({ resolutionMismatch: true, canary: true });
-    expect(parseConfig({ resolutionMismatch: false, canary: false }).config).toMatchObject({ resolutionMismatch: false, canary: false });
-    expect(parseConfig({ resolutionMismatch: 'true', canary: 1 }).config).toMatchObject({ resolutionMismatch: false, canary: false });
+    expect(parseConfig({ resolutionMismatch: true, canary: true }).config).toMatchObject({ resolutionMismatch: expect.anything(), canary: true });
+    expect(parseConfig({ resolutionMismatch: false, canary: false }).config).toMatchObject({ resolutionMismatch: undefined, canary: false });
+    expect(parseConfig({ resolutionMismatch: 'true', canary: 1 }).config).toMatchObject({ resolutionMismatch: undefined, canary: false });
   });
 
   it('collects the problems of several settings and keeps the good ones', () => {

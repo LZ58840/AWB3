@@ -458,6 +458,26 @@ test('a post that a mod removed or the author deleted is not stored; a post that
   expect((await indexKeys(sim)).map(({ key }) => key).filter((key) => key.startsWith('sigidx:'))).toEqual([`sigidx:${held.id}`]);
 });
 
+test('a copy with a typo in its size tag gets two reports, the typo first, then the repost (T5)', async (fx) => {
+  const { sim } = repostSim(fx, { resolutionMismatch: true });
+  const first = await sim.submit({ title: '[640x360]', images: [VALLEY] });
+  await sim.advance('2m');
+  const again = await sim.submit({ title: '[649x360]', images: [VALLEY_AGAIN] });
+  await sim.advance('3m');
+  expect(sim.actions(again.id)).toEqual([{ type: 'report', reason: 'Title says 649x360, image #1 is 640x360' }, ...REPORT(first)]);
+});
+
+test('in dry run, a copy with a typo in its size tag is searched, and a copy that breaks a rule is only stored (T5)', async (fx) => {
+  const { sim } = repostSim(fx, { mode: 'dry-run', resolutionMismatch: true });
+  await sim.submit({ title: '[640x360]', images: [VALLEY] });
+  await sim.advance('2m');
+  const typo = await sim.submit({ title: '[649x360]', images: [VALLEY_AGAIN] });
+  const broken = await sim.submit({ title: '[1920x1080]', images: [VALLEY_AGAIN] });
+  await sim.advance('4m');
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: typo.id, kind: 'rp', evt: 'repost', action: 'would-report' }));
+  expect(await sim.audit()).toContainEqual(expect.objectContaining({ postId: broken.id, kind: 'rp', evt: 'repost', action: 'none', reason: 'index-only' }));
+});
+
 test('a post that the quick rules removed is not stored and starts no repost work', async (fx) => {
   const { sim, cdn } = repostSim(fx, { resolutionBad: true, minHorizontal: '1920x1080' });
   const small = await sim.submit({ images: [VALLEY] });

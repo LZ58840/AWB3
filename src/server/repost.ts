@@ -214,7 +214,8 @@ async function conclude(run: Run, post: Post, images: PostImage[], mode: Mode, a
 export async function moderateRepost(run: Run): Promise<Outcome> {
   const { item, cfg, appUserId, rec, state } = run;
   const mode = modeOf(cfg, rec, 'rp');
-  const eligible = rec.status === 'done' && !rec.items.new?.rules?.length;
+  const decided = rec.items.new?.action;
+  const eligible = rec.status === 'done' && decided !== 'remove' && decided !== 'would-remove'; // a report on the post is no failure
   const earlier = rec.repost;
   // An item that did not decide starts again when the post is checked now (a flair change gave a skipped post its check): one that only stored
   // the post, or one that runs and began without the check, so that its first images are searched too. It decides again: the none of its first run does not stay.
