@@ -3,6 +3,7 @@
 import { reddit, redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
+import { enqueue } from '../../src/server/store';
 import { postSubmit } from '../sim/events';
 import { createSim, type Sim } from '../sim/sim';
 import { BAD_RESOLUTION, comment, deferred, HOUR, holdAt, killAt, recordOf, REMOVAL, SUB, test } from './helpers';
@@ -105,7 +106,7 @@ test('a request that is killed counts as a kill; the post is checked again after
   await sim.advance('1m');
   expect(sim.actions(post.id)).toEqual(removal);
   expect((await recordOf(sim, post.id))?.items.new).toMatchObject({ leases: 2, kills: 1, open: false });
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('3 kills stop the post: status error, an audit entry and one alert to the mods; no action', async (fx) => {
@@ -197,7 +198,7 @@ test('a trigger that re-queues a post during the work is kept: the post is looke
   await tick;
   expect(sim.actions(post.id)).toEqual(removal);
   expect((await recordOf(sim, post.id))?.items.new).toMatchObject({ leases: 2, kills: 0 }); // the second look found the work done
-  expect(await queued()).toEqual([]);
+  expect(await queued()).toEqual([`del:${post.id}`]); // the removal queued the delete flow
 });
 
 test('a failing Reddit call is tried again after a minute', async (fx) => {
@@ -272,10 +273,21 @@ test('a tick works on at most 5 posts', async (fx) => {
   sim.install(SUB, rule);
   const posts = [];
   for (let i = 0; i < 7; i++) posts.push(await sim.submit({ images: [small] }));
+  await sim.advance('1s', { only: [] }); // the delete jobs of the removals are due after the posts that wait
   await sim.runJob('tick');
   expect(posts.map((post) => sim.actions(post.id).length > 0)).toEqual([true, true, true, true, true, false, false]);
   await sim.runJob('tick');
   expect(posts.map((post) => sim.actions(post.id).length > 0)).toEqual(Array(7).fill(true));
+});
+
+test('a burst of deletes does not hold back a new post: the delete jobs do not count toward the 5 of a tick', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, rule);
+  for (let i = 0; i < 20; i++) await enqueue({ kind: 'del', postId: `t3_gone${i}` }, Date.now() - 1000); // before the new post
+  const post = await sim.submit({ images: [small] });
+  await sim.runJob('tick');
+  expect(sim.actions(post.id)).toEqual(removal);
+  expect((await queued()).filter((member) => member.startsWith('del:t3_gone'))).toEqual([]);
 });
 
 test('a tick starts no new post when 15 seconds of its 30 are gone', async (fx) => {

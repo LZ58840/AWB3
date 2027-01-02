@@ -8,8 +8,7 @@ import { onPostDelete, onPostFlairUpdate, onPostSubmit } from './triggers';
 
 export const app = new Hono();
 
-// A job or a trigger answers {} when it has nothing to say. A job may come with no body. The post-delete route is for 3.1: devvit.json lists
-// it from the 3.1 manifest on, so in 3.0 Devvit never calls it, and the repost code stays idle (no repostMode setting: the check is off).
+// A job or a trigger answers {} when it has nothing to say. A job may come with no body.
 type Handler = (body: never) => Promise<unknown>;
 const route = (path: string, handler: Handler) =>
   app.post(path, async (c) => c.json(((await handler((await c.req.json().catch(() => undefined)) as never)) ?? {}) as object));

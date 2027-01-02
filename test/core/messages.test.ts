@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REPORT_REASON, renderComment } from '../../src/core/messages';
+import { renderComment } from '../../src/core/messages';
 import type { Failure } from '../../src/core/types';
 import { A1, A2, A3, A4, A5 } from './appendix';
 import {
@@ -260,12 +260,5 @@ describe('renderComment: D1 image numbers', () => {
     expect(renderComment('Animewallpaper', [f])).toContain(
       '\n\n- Vertical images are not allowed under the **Desktop** flair.\n\n\t- [Image #2](https://i.redd.it/d2.png), [Image #3](https://i.redd.it/d3.png) are vertical.',
     );
-  });
-});
-
-// L§2.2 "Report reason (warning path)", moderator_worker/__init__.py:121.
-describe('REPORT_REASON', () => {
-  it('is the legacy report text', () => {
-    expect(REPORT_REASON).toBe('Submission flagged for manual review (see comment)');
   });
 });

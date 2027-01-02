@@ -4,7 +4,7 @@ import { redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { T0 } from '../sim/clock';
 import { deferred, recordOf, test } from './helpers';
-import { hashOf, indexKeys, REPORT, repostComment, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
+import { hashOf, indexKeys, REPORT, repostSim, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 type Call = (...args: unknown[]) => unknown;
 
@@ -94,8 +94,7 @@ test('a field of the hash that cannot be read is skipped and deleted: the search
   await redis.hSet('sig:2026-50', { 't3_old:1': `${T0 - 1}:${old}`, 't3_cut:1': `${T0 - 1}:AAAA`, 't3_nodate:1': 'nonsense' });
   const again = await sim.submit({ images: [VALLEY_AGAIN] });
   await sim.advance('2m');
-  const text = repostComment({ newUrl: again.gallery[0]!.url, matchId: first.id.slice(3), matchUrl: first.gallery[0]!.url, age: '2 minutes ago', certainty: '100.00%' });
-  expect(sim.actions(again.id)).toEqual(REPORT(text));
+  expect(sim.actions(again.id)).toEqual(REPORT(first));
   expect(Object.keys(await hashOf(sim)).sort()).toEqual([`${again.id}:1`, `${first.id}:1`].sort()); // the three fields that nobody could read are gone
   expect((await recordOf(sim, again.id))?.items.rp).toMatchObject({ errors: 0 });
 });

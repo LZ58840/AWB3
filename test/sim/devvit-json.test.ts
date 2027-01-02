@@ -1,4 +1,5 @@
 // devvit.json is the contract between Devvit and the app: the simulator reads its routes, crons, menus and settings.
+import { readFileSync } from 'node:fs';
 import { parseAppConfigJson } from '@devvit/shared-types/schemas/config-file.v1.js';
 import { expect, test, vi } from 'vitest';
 import devvit from '../../devvit.json';
@@ -16,17 +17,18 @@ test('the validator has teeth: a route outside /internal is rejected', () => {
   expect(() => parseAppConfigJson({ ...devvit, triggers: { onPostSubmit: '/api/oops' } } as never, false)).toThrow(/pattern/);
 });
 
-test('3.0.2 permissions: Reddit with moderator scope, Redis, and fetch from the host of the original images only', () => {
+test('permissions: Reddit with moderator scope, Redis, and fetch from the two image hosts of Reddit only', () => {
   const { permissions } = parseAppConfigJson(devvit as never, false);
   expect(permissions.reddit).toMatchObject({ enable: true, scope: 'moderator' });
-  expect(permissions.http).toEqual({ enable: true, domains: ['i.redd.it'] });
+  expect(permissions.http).toEqual({ enable: true, domains: ['i.redd.it', 'preview.redd.it'] });
   expect(permissions.media).toBe(false);
 });
 
-test('3.0 ships only the triggers and cron jobs that do work: post submit, flair update, tick, sweep and health', () => {
+test('only the triggers and cron jobs that do work: post submit, flair update, post delete, tick, sweep and health', () => {
   expect(devvit.triggers).toEqual({
     onPostSubmit: '/internal/triggers/post-submit',
     onPostFlairUpdate: '/internal/triggers/post-flair-update',
+    onPostDelete: '/internal/triggers/post-delete',
   });
   expect(devvit.scheduler.tasks).toEqual({
     tick: { endpoint: '/internal/cron/tick', cron: '* * * * *' },
@@ -48,7 +50,7 @@ test('three moderator menu items; each form name that a menu can show has a subm
   expect(Object.keys(devvit.forms).sort()).toEqual(['info', 'shadowReport']);
 });
 
-test('install settings of plan section 5.6 that 3.0 uses, in display order; the repost settings come with 3.1', () => {
+test('the install settings of plan section 5.6, in display order', () => {
   expect(Object.keys(settings)).toEqual([
     'mode', 'exceptAuthors', 'flairRules',
     'resolutionMismatch',
@@ -56,6 +58,7 @@ test('install settings of plan section 5.6 that 3.0 uses, in display order; the 
     'aspectRatio', 'aspectHorizontal', 'aspectVertical',
     'rateLimit', 'rateLimitHours', 'rateLimitPosts', 'rateLimitCountDeleted',
     'sourceComment', 'sourceHours',
+    'repostMode', 'repostReportOnly', 'repostMonths', 'repostReportAt', 'repostRemoveAt', 'repostGate', 'repostNcc', 'repostMinTiles',
   ]);
 });
 
@@ -66,11 +69,18 @@ test('free-form settings have a validation route named after the setting; toggle
   }
 });
 
-test('plan defaults: everything off, rate limit 24 h and 4 posts, source 1 h', () => {
+test('plan defaults: everything off, rate limit 24 h and 4 posts, source 1 h, a repost is only reported', () => {
   const defaults = Object.fromEntries(Object.entries(devvit.settings.subreddit).map(([name, s]) => [name, (s as { defaultValue?: unknown }).defaultValue]));
   expect(defaults).toMatchObject({
     mode: 'off', exceptAuthors: '', flairRules: '', resolutionMismatch: false, resolutionBad: false, aspectRatio: false,
     rateLimit: false, rateLimitHours: 24, rateLimitPosts: 4, rateLimitCountDeleted: false, sourceComment: false, sourceHours: 1,
+    repostMode: 'off', repostReportOnly: true, repostMonths: 6, repostReportAt: 94, repostRemoveAt: 98, repostGate: 22, repostNcc: 0.8, repostMinTiles: 85,
   });
-  expect(defaults).not.toHaveProperty('repostMonths');
+});
+
+test('the documents follow the app: PRIVACY has no 30-day thumbnail, and README has the key of every setting', () => {
+  const read = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+  expect(read('PRIVACY.md')).not.toMatch(/30 days from the creation time of the post/);
+  const readme = read('README.md');
+  expect(Object.keys(settings).filter((key) => !readme.includes(`(\`${key}\`)`))).toEqual([]);
 });

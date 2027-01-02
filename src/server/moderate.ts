@@ -6,7 +6,7 @@ import { evaluateQuick, stopReason } from '../core/evaluate';
 import { effectiveMode, IMAGE_POST_URL, postImages, singleImageUrl, type ImageSource } from '../core/post';
 import { checkSource } from '../core/rules/sourceComment';
 import type { Config, Failure, Mode, PostImage, RateCandidate } from '../core/types';
-import { act, findLostComment, resume } from './actions';
+import { findLostComment, remove, resume } from './actions';
 import { alert } from './alert';
 import { fetchReason, fetchSize } from './fetch';
 import { getPost, inBatches, loadSource, skipInput } from './reddit';
@@ -51,7 +51,7 @@ async function decide(run: Run, post: Post, mode: Mode, failures: Failure[]): Pr
   const rules = began ? (state.rules ?? []) : failures.map((f) => f.rule);
   state.rules = rules;
   const removes = began || (failures.length > 0 && mode === 'enforce');
-  if (removes) await act(run, post, 'remove', failures);
+  if (removes) await remove(run, post, failures);
   // Only now: `src:` ends at once when an action is written down, so an early write would leave a "removed" comment on a post that stays up.
   state.action = removes ? 'remove' : rules.length === 0 ? 'none' : 'would-remove';
   await record(run, { evt: 'decision', rules, action: state.action });

@@ -14,13 +14,15 @@
     "http": {
       "enable": true,
       "domains": [
-        "i.redd.it"
+        "i.redd.it",
+        "preview.redd.it"
       ]
     }
   },
   "triggers": {
     "onPostSubmit": "/internal/triggers/post-submit",
-    "onPostFlairUpdate": "/internal/triggers/post-flair-update"
+    "onPostFlairUpdate": "/internal/triggers/post-flair-update",
+    "onPostDelete": "/internal/triggers/post-delete"
   },
   "scheduler": {
     "tasks": {
@@ -192,6 +194,74 @@
         "label": "Hours to write the source comment",
         "defaultValue": 1,
         "validationEndpoint": "/internal/settings/validate/sourceHours"
+      },
+      "repostMode": {
+        "type": "select",
+        "label": "Repost check",
+        "helpText": "Off: AWB does not check reposts.\nDry run: AWB writes what it would do to its audit log and takes no action.\nEnforce: AWB reports a repost, or removes it when you turn off \"Report reposts only\".",
+        "options": [
+          {
+            "label": "Off",
+            "value": "off"
+          },
+          {
+            "label": "Dry run",
+            "value": "dry-run"
+          },
+          {
+            "label": "Enforce",
+            "value": "enforce"
+          }
+        ],
+        "defaultValue": "off"
+      },
+      "repostReportOnly": {
+        "type": "boolean",
+        "label": "Report reposts only",
+        "helpText": "On: AWB reports a repost and never removes it. Off: AWB removes a repost that reaches the removal limit, and reports the others.",
+        "defaultValue": true
+      },
+      "repostMonths": {
+        "type": "number",
+        "label": "History length (months)",
+        "helpText": "AWB compares a new image with the images of this many months, from 1 to 8.",
+        "defaultValue": 6,
+        "validationEndpoint": "/internal/settings/validate/repostMonths"
+      },
+      "repostReportAt": {
+        "type": "number",
+        "label": "Repost report limit (similarity %)",
+        "helpText": "AWB reports an image that is at least this similar to an earlier image, from 85 to 100. 94 allows a changed block of 3 tiles of 64. Not above the removal limit, also when AWB only reports.",
+        "defaultValue": 94,
+        "validationEndpoint": "/internal/settings/validate/repostReportAt"
+      },
+      "repostRemoveAt": {
+        "type": "number",
+        "label": "Repost removal limit (similarity %)",
+        "helpText": "AWB removes an image that is at least this similar, when \"Report reposts only\" is off, from 90 to 100. 98 allows a changed block of 1 tile of 64. Not below the report limit, also when AWB only reports.",
+        "defaultValue": 98,
+        "validationEndpoint": "/internal/settings/validate/repostRemoveAt"
+      },
+      "repostGate": {
+        "type": "number",
+        "label": "Hash distance limit (advanced)",
+        "helpText": "The largest difference of the image hashes that AWB compares further, from 10 to 30.",
+        "defaultValue": 22,
+        "validationEndpoint": "/internal/settings/validate/repostGate"
+      },
+      "repostNcc": {
+        "type": "number",
+        "label": "Correlation limit (advanced)",
+        "helpText": "The smallest correlation of the aligned images, from 0.5 to 0.99.",
+        "defaultValue": 0.8,
+        "validationEndpoint": "/internal/settings/validate/repostNcc"
+      },
+      "repostMinTiles": {
+        "type": "number",
+        "label": "Matching tiles (advanced, %)",
+        "helpText": "The smallest share of tiles that must match, from 70 to 100.",
+        "defaultValue": 85,
+        "validationEndpoint": "/internal/settings/validate/repostMinTiles"
       }
     }
   },

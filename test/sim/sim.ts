@@ -8,6 +8,7 @@
 //   expect(sim.actions(post.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'lock', 'remove']);
 // Guesses that S3 checks: a trigger or cron request has no user headers; a menu, form and validation request has the
 // moderator; a cron body is {name} (plus the `data` of devvit.json); a select setting reaches the app as an array.
+import { ok } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { RedisAPIDefinition } from '@devvit/protos/types/devvit/plugin/redis/redisapi.js';
 import { SettingsDefinition } from '@devvit/protos/types/devvit/plugin/settings/v1alpha/settings.js';
@@ -73,7 +74,7 @@ interface Installation {
 function encode(values: Settings, devvit: DevvitJson): [string, Value][] {
   return Object.entries(values).map(([key, value]) => {
     const setting = devvit.settings.subreddit[key];
-    if (!setting) throw new Error(`unknown setting "${key}": it is not in devvit.json`);
+    ok(setting, `unknown setting "${key}": it is not in devvit.json`); // an assertion error: red-first accepts it for a test of a new setting
     if (setting.type === 'select') {
       const options = setting.options!.map((option) => option.value);
       if (!options.includes(value as string)) throw new Error(`setting "${key}": "${value}" is not one of ${options.join(', ')}`);
@@ -322,7 +323,7 @@ export function createSim(app: App, fx: Pick<DevvitFixtures, 'config' | 'mocks'>
     /** A moderator edits an install setting: Devvit asks the validation route. */
     async validate(setting: string, value: unknown, { sub }: { sub?: string } = {}) {
       const def = devvit.settings.subreddit[setting];
-      if (!def) throw new Error(`unknown setting "${setting}": it is not in devvit.json`);
+      ok(def, `unknown setting "${setting}": it is not in devvit.json`);
       if (!def.validationEndpoint) throw new Error(`setting "${setting}" has no validation route in devvit.json`);
       const inst = installation(sub);
       return request(inst, def.validationEndpoint, { value, isEditing: false }, { user: modOf(inst) });

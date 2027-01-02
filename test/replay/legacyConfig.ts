@@ -106,7 +106,7 @@ const map = (v: unknown, name: string): Record<string, unknown> => {
 
 /**
  * The install settings (plan 5.6) of a legacy page. The page is on (`enabled`) = mode enforce. A rule that the page has gets its switch and
- * its thresholds; RepostAny is not mapped in 3.0. A key that the legacy bot does not read is an error.
+ * its thresholds; RepostAny is not mapped. A key that the legacy bot does not read is an error.
  */
 export function legacySettings(page: unknown): Settings {
   const top = map(page, 'the page');

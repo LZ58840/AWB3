@@ -31,7 +31,8 @@ test('every key has the TTL of plan 5.5, except the queue and the health hash', 
   expect(keys).toEqual({
     due: undefined,
     health: undefined,
-    [`post:${removed.id}`]: write + 30 * DAY,
+    [`post:${removed.id}`]: write + MINUTE + 30 * DAY, // the delete flow of its removal, a minute later
+    [`gone:${removed.id}`]: write + MINUTE + DAY,
     [`post:${passed.id}`]: write + 30 * DAY,
     [`post:${text.id}`]: write + 30 * DAY,
     'rl:t2_alice': write + 24 * HOUR,
@@ -68,11 +69,13 @@ test('a tick with 5 posts that are removed uses at most 250 Redis calls; an idle
   for (let i = 0; i < 4; i++) seeded.push(await sim.submit({ author: 'alice', images: [small], delivery: 'drop' })); // 4 posts of one author in the history
   await sim.runJob('sweep');
   await sim.runJob('tick'); // the 4 earlier posts
+  await sim.runJob('tick'); // the delete flows of their removals
   const before = sim.redisCalls('tick').length;
   for (let i = 0; i < 5; i++) await sim.submit({ author: 'alice', images: [small], title: `${i}` });
   await sim.runJob('tick');
   const [busy] = sim.redisCalls('tick').slice(before);
   expect(busy).toBeLessThanOrEqual(250);
+  await sim.runJob('tick'); // the delete flows of the 5 removals
   await sim.runJob('tick');
   const idle = sim.redisCalls('tick').at(-1);
   expect(idle).toBeLessThanOrEqual(8); // the lock (1), the queue (1), lastTickAt (1), and the unlock, a transaction (5)

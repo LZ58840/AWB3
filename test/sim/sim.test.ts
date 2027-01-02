@@ -17,8 +17,8 @@ type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const route = (app: Hono, path: string, handler: (body: Body) => unknown) =>
   app.post(path, async (c) => c.json(((await handler(await c.req.json())) ?? {}) as object));
 
-// The world sends four events. The 3.0 manifest registers two triggers; these tests of the simulator need the other two too.
-Object.assign(devvit.triggers, { onPostDelete: '/internal/triggers/post-delete', onCommentCreate: '/internal/triggers/comment-create' });
+// The world sends four events. devvit.json registers three triggers; these tests of the simulator need the fourth too.
+Object.assign(devvit.triggers, { onCommentCreate: '/internal/triggers/comment-create' });
 
 /** The app answers every trigger of devvit.json; a registered trigger without a route is an error of the simulator. */
 const done = (app: Hono) => {

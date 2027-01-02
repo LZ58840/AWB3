@@ -7,7 +7,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isAre = (count: number) => (count === 1 ? 'is' : 'are');
 
 // A Devvit post id is a fullname (t3_xxx). The links of legacy use the bare id.
-const bare = (id: string): string => id.replace(/^t3_/, '');
+export const bare = (id: string): string => id.replace(/^t3_/, '');
 
 // D1 (owner decision pending, due 2026-11-13): an image is numbered by its gallery position, `image.n`.
 // To revert to legacy numbering, number the failed images 1..k over the whole failure: their index in the failed list, plus 1.
@@ -108,9 +108,7 @@ function section(f: Failure): string {
   }
 }
 
-export const REPORT_REASON = 'Submission flagged for manual review (see comment)';
-
-/** The comment of a removal or a report. */
+/** The comment of a removal. */
 export function renderComment(subreddit: string, failures: Failure[]): string {
   const many = failures.length === 1 ? '' : 's';
   return (

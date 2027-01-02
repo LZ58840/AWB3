@@ -8,7 +8,7 @@ import { recordOf, test } from './helpers';
 import { hashOf, image, indexKeys, repostSim, thumbnailUrl, VALLEY, VALLEY_AGAIN } from './repostSupport';
 
 const actions = (calls: { type: string }[]) => calls.map(({ type }) => type);
-const REPORTED = ['comment', 'distinguish', 'removeComment', 'report'];
+const REPORTED = ['report'];
 const small = jpeg(area(decodeRgb(VALLEY.bytes), 320, 180), 85); // a real 320 px file
 const NO_DATA = { url: '', width: 0, height: 0, status: 2 }; // what Reddit gives for a single NSFW image
 
@@ -46,8 +46,8 @@ test('the thumbnail of another image of the gallery is not used for the first on
   expect(cdn.requests.map(({ url }) => url)).toEqual([post.gallery[0]!.url, thumbnailUrl(world)]);
 });
 
-test('a single NSFW image, for which Reddit gives no size, is stored and found; the messages have its i.redd.it URL; the blurred image is not read', async (fx) => {
-  const { sim, cdn } = repostSim(fx);
+test('a single NSFW image, for which Reddit gives no size, is stored and found; the comment has its i.redd.it URL; the blurred image is not read', async (fx) => {
+  const { sim, cdn } = repostSim(fx, { repostReportOnly: false }); // a removal has the URLs in its comment
   const first = await sim.submit({ images: [VALLEY] });
   const url = first.gallery[0]!.url;
   sim.world.posts.get(first.id)!.gallery = [NO_DATA];
@@ -57,7 +57,7 @@ test('a single NSFW image, for which Reddit gives no size, is stored and found; 
   const againUrl = again.gallery[0]!.url;
   sim.world.posts.get(again.id)!.gallery = [NO_DATA];
   await sim.advance('2m');
-  expect(actions(sim.actions(again.id))).toEqual(REPORTED);
+  expect(actions(sim.actions(again.id))).toEqual(['comment', 'distinguish', 'lock', 'remove']);
   const { text } = sim.actions(again.id)[0] as { text: string };
   expect(text).toContain(`(${againUrl})`);
   expect(text).toContain(`(${url})`);

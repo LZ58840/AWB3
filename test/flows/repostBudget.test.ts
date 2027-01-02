@@ -57,5 +57,5 @@ test('a tick with 3 new posts and one repost step that finds a match uses at mos
   await sim.advance('1m');
   const [busy] = sim.redisCalls('tick').slice(before);
   expect(busy).toBeLessThanOrEqual(250);
-  expect(sim.actions(posts[0]!.id).map(({ type }) => type)).toEqual(['comment', 'distinguish', 'removeComment', 'report']); // the one step of the tick: a repost of the first post
+  expect(sim.actions(posts[0]!.id).map(({ type }) => type)).toEqual(['report']); // the one step of the tick: a repost of the first post
 });

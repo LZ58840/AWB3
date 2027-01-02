@@ -89,9 +89,10 @@ test('good settings: the health job sends nothing', async (fx) => {
   expect(sim.modmail()).toEqual([]);
 });
 
-test('the install settings of 3.0 have no repost and canary settings: the config reads repost as off and canary as off', () => {
+test('the defaults of the install settings: the repost check is off, and there is no canary setting', () => {
   const defaults = Object.fromEntries(Object.entries(devvit.settings.subreddit).map(([name, setting]) => [name, (setting as { defaultValue?: unknown }).defaultValue]));
   const { config, problems } = parseConfig(defaults);
+  expect(defaults.repostMode).toBe('off');
   expect(problems).toEqual([]);
   expect(config.repost).toBeUndefined();
   expect(config.canary).toBe(false);

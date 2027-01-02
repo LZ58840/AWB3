@@ -1,6 +1,6 @@
 # AWB3 Privacy Policy
 
-Last updated: 2026-12-08
+Last updated: 2026-12-26
 
 This policy says what data the AWB3 app handles. AWB3 is a moderation app. It runs on Reddit's Developer Platform (Devvit). The moderators of r/Animewallpaper and r/AnimePhoneWallpapers installed it.
 
@@ -40,7 +40,7 @@ Reddit runs the storage of each installation. Each Redis value has an expiry tim
 | Post records | The status of a post, its creation time, and the result of each rule. The IDs of matched older posts. The ID of the comment that the app wrote. | To avoid a second action on the same post. | 30 days |
 | Rate-limit records | The user ID of a post author. The IDs and creation times of the recent posts of that author. | To count the posts of an author for the rate limit rule. | The rate-limit window that the moderators set. The default is 24 hours. The maximum is 30 days. |
 | Image hashes (3.1 and later) | See "Image hashes and thumbnails". | To find reposts. | `repostMonths` months from the creation time of the post, plus a margin of up to 3 weeks |
-| Thumbnails (3.1 and later) | See "Image hashes and thumbnails". | To confirm a possible repost. | 30 days from the creation time of the post |
+| Thumbnails (3.1 and later) | See "Image hashes and thumbnails". | To confirm a possible repost. | The same as the hashes: `repostMonths` months from the creation time of the post, plus a margin of up to 3 weeks |
 | Delete records (3.1 and later) | The post ID, and one word: the author deleted the post, or someone else removed it. | To make sure that a late job does not store data of a post that its author deleted. A removal also leaves a record, for 1 day. | 1 day after a removal. `repostMonths` plus 1 month after a deletion by the author. |
 | Work queue | The IDs of posts that wait for a check. | To run the checks in order. | Until the app finishes the work |
 | App status | The time of the last run, error counts, the last error, alert times, and locks. | To find faults and to alert the moderators. | No expiry |
@@ -59,13 +59,13 @@ This section applies to version 3.1 and later. The repost check must compare a n
 
 For a wide image, the app stores 18 more hashes. Each one describes a part of the image that a phone screen can show. The app also stores the image width and height, the creation time of the post, and a few flags.
 
-The moderators set how long the app keeps hashes. The setting is `repostMonths`. The range is 1 to 8 months. The default is 6 months. The time counts from the creation time of the post. The app adds a margin of up to 3 weeks.
+The moderators set how long the app keeps hashes. The setting is `repostMonths`. The range is 1 to 8 months. The default is 6 months. A new value also changes the time of the stored hashes and thumbnails. While the repost check is off, a new value waits. The time counts from the creation time of the post. The app adds a margin of up to 3 weeks.
 
 The app keeps hashes this long because the repost check must find the repost of an old image.
 
 **Thumbnails.** A thumbnail is a small gray picture of an image. Its long side is 128 pixels. The app uses it to confirm a possible repost.
 
-The app keeps a thumbnail for 30 days from the creation time of the post. The app stores no thumbnail for a post that is older than 30 days.
+The app keeps a thumbnail as long as the hashes of the same image: `repostMonths` months from the creation time of the post, plus a margin of up to 3 weeks. Without the thumbnail, the app cannot confirm the repost of an old image.
 
 ## What the app fetches
 
@@ -81,8 +81,6 @@ The app fetches a whole image only to compute the hashes and the thumbnail for t
 
 The app does not keep the downloaded image. It stores only the data that the section "Image hashes and thumbnails" lists.
 
-This version does not fetch the image of an older post again. A later version can fetch it again, to check a match with a post that has no thumbnail any more. It would not store this copy.
-
 ## What the app shares
 
 The app shares no data with anyone outside Reddit. It has no external server. It has no ads. It does not sell or license data. It does not give data to third parties.
@@ -97,7 +95,7 @@ The app shares no data with anyone outside Reddit. It has no external server. It
 
 ## How the app deletes data
 
-**Posts that the author deletes (3.1 and later).** Reddit tells the app when a post is deleted. When the author deletes the post, the app deletes the hashes and the thumbnail of the post. This takes about one minute. If the app is busy, it can take longer. The app also counts a post of a deleted account as deleted: at any delete event of such a post, also a removal, it deletes the hashes and the thumbnail.
+**Posts that the author deletes (3.1 and later).** Reddit tells the app when a post is deleted. When the author deletes the post, the app deletes the hashes and the thumbnail of the post. This takes about one minute. If the app is busy, it can take longer. The app also counts a post of a deleted account as deleted: at any delete event of such a post, also a removal, it deletes the hashes and the thumbnail. If Reddit does not tell the app about a deletion, the data stays until it expires, or until the app finds the deleted post in a repost check.
 
 **Posts that are removed (3.1 and later).** When a moderator, an admin, or the app removes a post, the app keeps the hashes and the thumbnail until they expire. A moderator can approve the post again, and the app can then find a repost of it. While the post is removed, the app does not act on a match with it.
 
