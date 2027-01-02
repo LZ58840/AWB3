@@ -42,7 +42,7 @@ export interface ImageSource {
   gallery: { url: string; width: number; height: number; status: number }[];
 }
 
-const GALLERY_VALID = 1; // GalleryMediaStatus.VALID
+export const GALLERY_VALID = 1; // GalleryMediaStatus.VALID
 
 // The post URL of a Reddit-hosted image or gallery (legacy L§5.1). Other URLs (links, videos) give no images.
 export const IMAGE_POST_URL = /^https?:\/\/(?:(?:i|preview)\.redd\.it\/|(?:www\.)?reddit\.com\/gallery\/)/;

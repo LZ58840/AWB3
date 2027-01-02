@@ -3,12 +3,12 @@ import { reddit } from '@devvit/web/server';
 import type { Post } from '@devvit/web/server';
 import { NUMBER_SETTINGS } from '../core/config';
 import { evaluateQuick, stopReason } from '../core/evaluate';
-import { effectiveMode, IMAGE_POST_URL, postImages, singleImageUrl, type ImageSource } from '../core/post';
+import { effectiveMode, IMAGE_POST_URL, postImages, singleImageUrl } from '../core/post';
 import { reportReason } from '../core/reasons';
 import { checkSource } from '../core/rules/sourceComment';
-import type { Config, Failure, Mode, PostImage, RateCandidate, Report } from '../core/types';
+import type { Config, Failure, Mode, RateCandidate, Report } from '../core/types';
+import { uncheckedImages, uncheckedReports } from '../core/unchecked';
 import { findLostComment, remove, report, resume } from './actions';
-import { alert } from './alert';
 import { fetchReason, fetchSize } from './fetch';
 import { getPost, inBatches, loadSource, skipInput } from './reddit';
 import { logLine, MEDIA_WAITS, record, type Outcome, type Run } from './run';
@@ -33,14 +33,6 @@ async function rateCandidates(post: Post, hours: number): Promise<RateCandidate[
   );
 }
 
-// An image that is not valid yet: it would count if its status were valid (GalleryMediaStatus.VALID is 1).
-function hasPendingImages(post: Post, source: Post | undefined, images: PostImage[]): boolean {
-  // S2 (2026-11-15): an 8K PNG had, for some minutes, no gallery entry (single image) or entries with status 0 and no URL (gallery).
-  if (source && IMAGE_POST_URL.test(source.url) && !NOT_PNG_OR_JPG.test(source.url) && (source.gallery.length === 0 || source.gallery.some((g) => g.status !== 1))) return true;
-  const asValid = (p: Post): ImageSource => ({ url: p.url, crosspostParentId: p.crosspostParentId, gallery: p.gallery.map((g) => ({ ...g, status: 1 })) });
-  return postImages(asValid(post), source && asValid(source)).length > images.length;
-}
-
 /**
  * The end of both flows. A removal that an earlier attempt began (its comment is on the post) is finished as it was decided then: the rules,
  * the mode and the flair at the retry do not matter, because the comment is public, and a comment that says "removed" must have a removal.
@@ -60,9 +52,6 @@ async function decide(run: Run, post: Post, mode: Mode, failures: Failure[], rep
   state.action = acts || action === 'none' ? action : `would-${action}`;
   await record(run, { evt: 'decision', rules, action: state.action });
 }
-
-// The types that the rules do not read.
-const NOT_PNG_OR_JPG = /\.(?:gif|gifv|webp|mp4)(?:[?#]|$)/i;
 
 /**
  * Plan 5.4 `new:` step 6 (3.1): an image post gets an `rp:` item when the repost check is on, whatever the skip reason is: the index holds each
@@ -125,7 +114,7 @@ async function moderateNew(run: Run): Promise<Outcome> {
   if (post.authorId) await recordRate(post.authorId, post.id, rec.createdAt, (cfg.rateLimit?.hours ?? NUMBER_SETTINGS.rateLimitHours.def) * HOUR);
   const source = await loadSource(post);
   let images = postImages(post, source);
-  let pending = hasPendingImages(post, source, images);
+  let pending = uncheckedImages(source, images).length > 0;
   // For a single NSFW image, Reddit gave no size, also days later (status FAILED, 0x0; seen 2026-12-08): the file has it.
   const file = source && !reason && (pending || images.length === 0) ? singleImageUrl(source.url) : undefined;
   if (file) {
@@ -148,14 +137,6 @@ async function moderateNew(run: Run): Promise<Outcome> {
       return { retryAt: Date.now() + MEDIA_EXTRA_MS };
     }
   }
-  if (!reason && (pending || images.length === 0) && source && IMAGE_POST_URL.test(source.url) && !NOT_PNG_OR_JPG.test(source.url)) {
-    await alert(
-      `no-images ${post.id}`, // one alert for each post: nobody else checks it
-      `AWB did not get the size of every image of an image post: ${post.id}. An image without a size passes the image rules. Check the post by hand. ` +
-        'Reddit may give the data of the images in a form that AWB does not expect.',
-    );
-  }
-
   if (reason) {
     rec.status = `skipped:${reason}`;
     await record(run, { evt: 'skip', reason });
@@ -167,7 +148,7 @@ async function moderateNew(run: Run): Promise<Outcome> {
   const { failures, reports } = evaluateQuick(cfg, { id: post.id, createdAt: rec.createdAt, title: post.title, flair: post.flair?.text, images }, history);
   // A post that passed waits for the source check at its deadline. A deadline in the past is due now: an earlier time would look like a stalled queue.
   if (failures.length === 0 && cfg.sourceComment) await enqueue({ kind: 'src', postId: post.id }, Math.max(Date.now(), rec.createdAt + cfg.sourceComment.hours * HOUR));
-  await decide(run, post, mode, failures, reports);
+  await decide(run, post, mode, failures, [...reports, ...uncheckedReports(source, images)]);
   rec.status = 'done';
   if (state.action !== 'remove') await queueRepost(cfg, post); // a post that the app removed is not alive, so it is not stored (D12)
   return {};

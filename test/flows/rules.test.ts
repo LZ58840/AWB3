@@ -292,7 +292,7 @@ test('a crosspost is checked with the images of its parent, also a gallery', asy
   expect(text).not.toContain('Image #1');
 });
 
-test('link, video and text posts pass the image rules', async (fx) => {
+test('link, video and text posts pass the image rules; the link is reported, because AWB cannot check it', async (fx) => {
   const sim = createSim(app, fx);
   sim.install(SUB, { mode: 'enforce', resolutionBad: true, minHorizontal: '1920x1080', resolutionMismatch: true });
   const posts = [
@@ -301,5 +301,5 @@ test('link, video and text posts pass the image rules', async (fx) => {
     await sim.submit({ kind: 'text', title: '[1920x1080] text' }),
   ];
   await sim.advance('2m');
-  for (const post of posts) expect(sim.actions(post.id)).toEqual([]);
+  expect(posts.map(({ id }) => sim.actions(id))).toEqual([[{ type: 'report', reason: 'AWB could not check image #1: it is on example.com' }], [], []]);
 });
