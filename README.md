@@ -50,7 +50,8 @@ Thank you for contributing to r/Animewallpaper! Unfortunately, your submission w
 
 Notes on the checks:
 - AWB3 checks only images that Reddit hosts, in PNG or JPEG format. For a crosspost, it checks the images of the original post.
-- If Reddit did not finish an image, AWB3 waits. After about 16 minutes, it checks the post with the images that are ready.
+- If Reddit did not finish an image, or gives no size for it, AWB3 waits. After about 16 minutes, it checks the post with the images that are ready.
+- If a post breaks no rule but AWB3 cannot check an image, it leaves the post up and reports it. This occurs when the post links to another host (any link, also to a video), or when Reddit gives no size for the image. The report gives the reason, for example `AWB could not check image #1: it is on imgur.com`. AWB3 does not report a text post, or a file on Reddit whose name is that of a video, a GIF, or a WebP file.
 - The rate limit rule and the source comment rule apply to every post, with or without an image.
 - AWB3 checks a post that AutoModerator holds for review.
 - AWB3 does not ban users.
@@ -145,7 +146,7 @@ Moderators edit these install settings. The install settings page rejects a valu
 ## Modes
 - `off` - AWB3 does not check, comment, pin, lock, remove, or report. It writes no audit entry and no rate-limit record for a post. It keeps a status record for each post. When an author deletes a post, AWB3 still deletes its image data. Errors still go to the log. The alerts still work.
 - `dry-run` - AWB3 checks each post and writes the result to its audit log. The result is "would remove", "would report", or "no action". AWB3 does not comment, pin, lock, remove, or report.
-- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. For a small typo in a size tag, or a repost, AWB3 only reports the post. A report has no comment.
+- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. For a small typo in a size tag, an image that it cannot check, or a repost, AWB3 only reports the post. A report has no comment.
 
 The repost check has its own mode with the same three values. The lower of the two modes applies: with **Mode** on Dry run, the repost check takes no action. When the repost check is off, AWB3 fetches no image for it and stores no new image data.
 
@@ -164,13 +165,12 @@ Only moderators see these items.
 The shadow report reads the mod log for actions of the user AnimewallpaperBot. It has no legacy actions to compare when the legacy bot does not run. It leaves out a post when a known difference explains the result, for example a repost action of the legacy bot.
 
 ## Alerts
-AWB3 sends each alert as a mod notification in modmail. The subject has the form `AWB: <reason>`. AWB3 sends at most 1 alert for each reason in 6 hours. The reason `no-images` has the post ID, so each such post gets its own alert.
+AWB3 sends each alert as a mod notification in modmail. The subject has the form `AWB: <reason>`. AWB3 sends at most 1 alert for each reason in 6 hours.
 - `config` - a rule is on, but its settings are not valid or not complete. The alert lists them. Correct the listed settings.
 - `errors` - AWB3 stopped work on a post after repeated errors. Select **AWB: explain** on the post. Check the post by hand.
 - `tick-stalled` - no tick ended in the last 5 minutes, or none ended since the install. AWB3 checks no post. Check new posts by hand.
 - `queue-stalled` - the oldest item in the queue is more than 10 minutes late. Select **AWB: status** to see the queue. AWB3 checks posts more slowly than they arrive.
 - `audit-mismatch` - the mod log and the audit log do not agree on the removals of the last 24 hours. Compare the post IDs in the alert with the mod log.
-- `no-images <post ID>` - AWB3 did not get the size of every image of a post. An image without a size passes the image rules. Check the post by hand.
 - `repost-fetch` - AWB3 could not fetch the images of 3 or more posts in the last hour. It checks no repost while the image host fails. The other rules still work.
 
 If the same alert repeats, contact the author. See [Contact](#contact).
@@ -223,7 +223,7 @@ Each installation has its own storage in Redis. Redis holds no post titles, no p
 - A post whose only problem is a small typo in the size tag stays up, and AWB3 reports it. The legacy bot removed it. To remove such posts, set the typo limit to 0 and turn off swapped width and height.
 - The rate limit counts only the posts that the author made before the post under check. A removed post does not count. The legacy bot also counted later posts and the posts that it removed itself.
 - The source check runs once, at the deadline. The removal can come about 2 minutes later. The legacy bot checked every minute until the deadline.
-- AWB3 checks only images that Reddit hosts. The legacy bot also checked images on other hosts.
+- AWB3 checks only images that Reddit hosts. It reports a post that links to another host. The legacy bot also checked images on other hosts.
 - AWB3 checks a skipped post again only when its flair changes in the first 48 hours. The legacy bot checked skipped posts again for 48 hours.
 
 ## Development
