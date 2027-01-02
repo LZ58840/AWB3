@@ -116,7 +116,7 @@ Moderators edit these install settings. The install settings page rejects a valu
 | Flair rules (`flairRules`) | empty | One rule on each line: `Flair: value`. The value is `skip`, or a list of `horizontal`, `vertical`, and `square` that the flair allows. A flair that is not in the list gets no flair check. |
 | Check the size tags in the title (`resolutionMismatch`) | off | On or off. |
 | Typo limit in size tags (edits) (`resolutionTypoEdits`) | 1 | A whole number from 0 to 2: the edits that a small typo can have in the width, and in the height. One edit is a digit changed, added, missing, or swapped with its neighbor. A real size can also be a small typo of another one: 1280 for 1080 with 1, and 1080 for 1920 with 2. |
-| Accept swapped width and height (`resolutionAcceptSwapped`) | on | On: a size tag with the exact width and height swapped is a small typo. |
+| Accept swapped width and height (`resolutionAcceptSwapped`) | on | On: a size tag with the exact width and height swapped is a small typo. Off: a swapped tag is still a small typo when both sides are within the typo limit. |
 | Check the minimum size (`resolutionBad`) | off | On or off. Set at least one minimum size. |
 | Minimum size of horizontal images (`minHorizontal`) | empty | Width x height, for example `1920x1080`. Empty means no minimum. |
 | Minimum size of vertical images (`minVertical`) | empty | The same format, for example `900x1600`. |
@@ -145,7 +145,7 @@ Moderators edit these install settings. The install settings page rejects a valu
 ## Modes
 - `off` - AWB3 does not check, comment, pin, lock, remove, or report. It writes no audit entry and no rate-limit record for a post. It keeps a status record for each post. When an author deletes a post, AWB3 still deletes its image data. Errors still go to the log. The alerts still work.
 - `dry-run` - AWB3 checks each post and writes the result to its audit log. The result is "would remove", "would report", or "no action". AWB3 does not comment, pin, lock, remove, or report.
-- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. For a small typo in a size tag, or a repost, AWB3 only reports the post. A report has no comment.
+- `enforce` - AWB3 comments, pins, locks, and removes a post that breaks a rule. For a small typo in a size tag, AWB3 only reports the post. By default, it also only reports a repost. A report has no comment.
 
 The repost check has its own mode with the same three values. The lower of the two modes applies: with **Mode** on Dry run, the repost check takes no action. When the repost check is off, AWB3 fetches no image for it and stores no new image data.
 

@@ -122,7 +122,7 @@
       "resolutionAcceptSwapped": {
         "type": "boolean",
         "label": "Accept swapped width and height",
-        "helpText": "On: a size tag with the width and the height swapped, such as [1080x1920] for a 1920x1080 image, is a small typo.",
+        "helpText": "On: a size tag with the width and the height swapped, such as [1080x1920] for a 1920x1080 image, is a small typo. Off: a swapped tag is still a small typo when both sides are within the typo limit.",
         "defaultValue": true
       },
       "resolutionBad": {
