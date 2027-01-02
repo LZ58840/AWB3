@@ -56,6 +56,7 @@ describe('uncheckedImages', () => {
   it('leaves out GIF, WebP and video files, alone and in a gallery', () => {
     for (const type of ['gif', 'gifv', 'webp', 'mp4', 'GIF', 'gif?width=640']) {
       const url = `https://i.redd.it/a.${type}`;
+      expect(unchecked(post(url))).toEqual([]); // Reddit has no gallery entry for a new image for some minutes
       expect(unchecked(post(url, { ...notFinished, url }))).toEqual([]);
       expect(unchecked(post(GALLERY, { ...noSize, url }, noSize))).toEqual([2]);
     }
@@ -80,12 +81,17 @@ describe('uncheckedReports', () => {
     expect(uncheckedReports(post('https://www.imgur.com/a/abc'), [])).toEqual([{ rule: 'unchecked', text: 'AWB could not check image #1: it is on imgur.com' }]);
   });
 
-  it('has one entry for each image with no size', () => {
-    const source = post(GALLERY, noSize, entry(), notFinished);
-    expect(uncheckedReports(source, postImages(source))).toEqual([
-      { rule: 'unchecked', text: 'AWB could not check image #1: Reddit gives no size' },
-      { rule: 'unchecked', text: 'AWB could not check image #3: Reddit gives no size' },
-    ]);
+  // Expected texts: the owner's decision of 2027-01-02. One entry for each image never fitted twice in the 100 characters, so only the first was named.
+  it.each([
+    [[noSize, entry()], 'AWB could not check image #1: Reddit gives no size'],
+    [[noSize, entry(), notFinished], 'AWB could not check images #1, #3: Reddit gives no size'],
+    [Array(5).fill(noSize), 'AWB could not check images #1, #2, #3, #4, #5: Reddit gives no size'],
+    [Array(6).fill(noSize), 'AWB could not check images #1, #2, #3, #4, #5 and 1 more: Reddit gives no size'],
+    [[...Array(8).fill(entry()), ...Array(12).fill(noSize)], 'AWB could not check images #9, #10, #11, #12, #13 and 7 more: Reddit gives no size'],
+  ])('names up to five images with no size in one entry, and counts the others (%#)', (gallery: Entry[], text) => {
+    const source = post(GALLERY, ...gallery);
+    expect(uncheckedReports(source, postImages(source))).toEqual([{ rule: 'unchecked', text }]);
+    expect(text.length).toBeLessThanOrEqual(100);
   });
 
   it('has no entry for a post that is complete, a text post, a video or a parent that is gone', () => {

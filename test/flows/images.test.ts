@@ -33,7 +33,7 @@ test('a gallery with no usable image gives one report that names each image; dry
   const inst = sim.install(SUB, rule);
   const post = await sim.submit({ images: [unreadable, unreadable] });
   await sim.advance('17m');
-  expect(sim.actions(post.id)).toEqual([{ type: 'report', reason: expect.stringMatching(/^AWB could not check image #1: Reddit gives no size.*\+1 more$/) }]);
+  expect(sim.actions(post.id)).toEqual(REPORT('AWB could not check images #1, #2: Reddit gives no size'));
   inst.set({ mode: 'dry-run' });
   const dry = await sim.submit({ images: [unreadable, unreadable] });
   await sim.advance('17m');
