@@ -16,7 +16,7 @@ import {
 } from './store';
 
 const MINUTE = 60_000;
-const MAX_ITEMS = 5; // items in one tick
+const MAX_ITEMS = 5; // items in one tick, apart from the `del:` items: they are short, and a burst of them must not hold back a new post
 const BUDGET_MS = 15_000; // a new item starts only while at least 15 of the 30 seconds of a request remain
 const MAX_KILLS = 3;
 const MAX_ERRORS = 3;
@@ -141,7 +141,7 @@ export async function tick(): Promise<void> {
       // One decode of an image in a request (plan 5.3): after it, the other kinds of item go on, and the next image is due at the next tick.
       const item = await nextDue(Date.now(), doing.decoded ? 'rp' : undefined);
       if (!item) break;
-      worked += 1;
+      if (item.kind !== 'del') worked += 1;
       try {
         appUser ??= await appUserId();
         succeeded = (await runItem(item, cfg, appUser, doing)) || succeeded;

@@ -179,7 +179,7 @@ If the same alert repeats, contact the author. See [Contact](#contact).
 - `onPostSubmit` - adds the new post to the queue in Redis and writes the rate-limit record of the author, unless the mode is Off.
 - `onPostFlairUpdate` - adds a post that is less than 48 hours old and was skipped, or whose later check stopped because of a `skip` flair.
 - `onPostDelete` - adds a short job for a post that was deleted or removed, also when the repost check is off. When the author deleted the post, the job deletes its image data.
-- `tick` - runs every minute. Checks the posts in the queue, at most 5 in one run.
+- `tick` - runs every minute. Checks the posts in the queue, at most 5 in one run. The short jobs for deleted and removed posts do not count.
 - `sweep` - runs every 5 minutes. Reads the 100 newest posts and the mod queue. Adds the posts that are less than 48 hours old and that AWB3 did not see.
 - `health` - runs every 15 minutes. Sends alerts. Writes one summary of the shadow report each day, when the mode is not Off.
 

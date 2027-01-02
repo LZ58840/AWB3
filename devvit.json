@@ -231,14 +231,14 @@
       "repostReportAt": {
         "type": "number",
         "label": "Repost report limit (similarity %)",
-        "helpText": "AWB reports an image that is at least this similar to an earlier image, from 85 to 100. 94 allows a changed block of 3 tiles of 64.",
+        "helpText": "AWB reports an image that is at least this similar to an earlier image, from 85 to 100. 94 allows a changed block of 3 tiles of 64. Not above the removal limit, also when AWB only reports.",
         "defaultValue": 94,
         "validationEndpoint": "/internal/settings/validate/repostReportAt"
       },
       "repostRemoveAt": {
         "type": "number",
         "label": "Repost removal limit (similarity %)",
-        "helpText": "AWB removes an image that is at least this similar, when \"Report reposts only\" is off, from 90 to 100. 98 allows a changed block of 1 tile of 64.",
+        "helpText": "AWB removes an image that is at least this similar, when \"Report reposts only\" is off, from 90 to 100. 98 allows a changed block of 1 tile of 64. Not below the report limit, also when AWB only reports.",
         "defaultValue": 98,
         "validationEndpoint": "/internal/settings/validate/repostRemoveAt"
       },

@@ -362,10 +362,11 @@ export async function findSignatures(from: number, to: number): Promise<StoredSi
 /**
  * Plan 5.5, last paragraph: a new `repostMonths` gives the hash key of each week of the old and the new window, and the lists and thumbnails of the posts
  * of the week, the end that the new months give. A week whose end has passed is outside the new window: it goes, with the lists and thumbnails of its posts.
+ * The loop starts 3 weeks before the window: the keys live that much longer (`indexExpiry`).
  */
 export async function retimeIndex(oldMonths: number, newMonths: number): Promise<void> {
   const now = Date.now();
-  for (const start of weekStarts(addMonths(now, -Math.max(oldMonths, newMonths)), now)) {
+  for (const start of weekStarts(addMonths(now, -Math.max(oldMonths, newMonths)) - 21 * DAY, now)) {
     const key = `sig:${weekKey(start)}`;
     const fields = await redis.hKeys(key); // `postId:n`, also the end of the key of the thumbnail
     const others = [...new Set(fields.map((field) => `sigidx:${field.slice(0, field.lastIndexOf(':'))}`)), ...fields.map((field) => `th:${field}`)];

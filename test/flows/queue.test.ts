@@ -3,6 +3,7 @@
 import { reddit, redis } from '@devvit/web/server';
 import { expect, vi } from 'vitest';
 import { app } from '../../src/server/app';
+import { enqueue } from '../../src/server/store';
 import { postSubmit } from '../sim/events';
 import { createSim, type Sim } from '../sim/sim';
 import { BAD_RESOLUTION, comment, deferred, HOUR, holdAt, killAt, recordOf, REMOVAL, SUB, test } from './helpers';
@@ -277,6 +278,16 @@ test('a tick works on at most 5 posts', async (fx) => {
   expect(posts.map((post) => sim.actions(post.id).length > 0)).toEqual([true, true, true, true, true, false, false]);
   await sim.runJob('tick');
   expect(posts.map((post) => sim.actions(post.id).length > 0)).toEqual(Array(7).fill(true));
+});
+
+test('a burst of deletes does not hold back a new post: the delete jobs do not count toward the 5 of a tick', async (fx) => {
+  const sim = createSim(app, fx);
+  sim.install(SUB, rule);
+  for (let i = 0; i < 20; i++) await enqueue({ kind: 'del', postId: `t3_gone${i}` }, Date.now() - 1000); // before the new post
+  const post = await sim.submit({ images: [small] });
+  await sim.runJob('tick');
+  expect(sim.actions(post.id)).toEqual(removal);
+  expect((await queued()).filter((member) => member.startsWith('del:t3_gone'))).toEqual([]);
 });
 
 test('a tick starts no new post when 15 seconds of its 30 are gone', async (fx) => {

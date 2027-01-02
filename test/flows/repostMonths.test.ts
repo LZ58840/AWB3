@@ -28,6 +28,18 @@ test('a shorter history gives the keys of the weeks that stay a nearer end and d
   expect((await healthOf(sim)).repostMonthsApplied).toBe('2');
 });
 
+test('a shorter history also deletes the oldest keys, which are older than the old months and live only in the margin of 3 weeks', async (fx) => {
+  const { sim, inst } = repostSim(fx, { repostMonths: 6 });
+  const old = await sim.submit({ images: [VALLEY] });
+  await sim.advance('2m');
+  vi.setSystemTime(Date.UTC(2027, 5, 20, 10)); // the post of 2026-12-08 is older than 6 months, and its keys end on 2027-06-28
+  await sim.advance('1m');
+  expect(Object.keys(await endsOf(sim)).sort()).toEqual(['sig:2026-50', `sigidx:${old.id}`, `th:${old.id}:1`]);
+  inst.set({ repostMonths: 1 });
+  await sim.advance('1m');
+  expect(await endsOf(sim)).toEqual({});
+});
+
 test('a longer history gives the keys that are still there the later end', async (fx) => {
   const { sim, inst } = repostSim(fx, { repostMonths: 2 });
   const post = await sim.submit({ images: [VALLEY] });
